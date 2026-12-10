@@ -1,0 +1,58 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Zapt "Stack": a glossy violet notification card with a gold bolt, an older card behind it. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <group
+        android:pivotX="54"
+        android:pivotY="54"
+        android:scaleX="0.667"
+        android:scaleY="0.667">
+        <!-- the older card, peeking out above -->
+        <path
+            android:fillColor="#806E5CF0"
+            android:pathData="M42,25H67a6,6 0,0 1,6 6V40H36V31a6,6 0,0 1,6 -6Z" />
+        <!-- the newest card -->
+        <path android:pathData="M38,32H71a8,8 0,0 1,8 8V75a8,8 0,0 1,-8 8H38a8,8 0,0 1,-8 -8V40a8,8 0,0 1,8 -8Z">
+            <aapt:attr name="android:fillColor">
+                <gradient
+                    android:type="linear"
+                    android:startX="30"
+                    android:startY="32"
+                    android:endX="79"
+                    android:endY="83">
+                    <item android:offset="0" android:color="#FF9A8CFF" />
+                    <item android:offset="1" android:color="#FF4430C8" />
+                </gradient>
+            </aapt:attr>
+        </path>
+        <!-- gloss -->
+        <path
+            android:fillColor="#24FFFFFF"
+            android:pathData="M38,32H71a8,8 0,0 1,8 8V45C62,39 48,38 30,43V40a8,8 0,0 1,8 -8Z" />
+        <!-- bolt shadow -->
+        <group
+            android:translateX="-1"
+            android:translateY="2">
+            <path
+                android:fillColor="#40000000"
+                android:pathData="M58.5,41L45,60.5H53.5L50.5,74L64,54H55.5Z" />
+        </group>
+        <path android:pathData="M58.5,41L45,60.5H53.5L50.5,74L64,54H55.5Z">
+            <aapt:attr name="android:fillColor">
+                <gradient
+                    android:type="linear"
+                    android:startX="58"
+                    android:startY="41"
+                    android:endX="51"
+                    android:endY="74">
+                    <item android:offset="0" android:color="#FFFFF6D2" />
+                    <item android:offset="1" android:color="#FFFFC93C" />
+                </gradient>
+            </aapt:attr>
+        </path>
+    </group>
+</vector>
