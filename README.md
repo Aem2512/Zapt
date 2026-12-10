@@ -1,28 +1,24 @@
 # Zapt
 
-A non-root Android notification logger inspired by Litten/Alexandra's iOS tweak **Ve**, designed to work cleanly alongside **ColorOS 17** without fighting system UI.
+Your notification history for Android, in the ColorOS 17 style of [Trace](https://github.com/Aem2512/Trace) and [Cue](https://github.com/Aem2512/Cue). Inspired by the iOS tweak Ve.
 
 ## Features
-- **Local Notification History**: Captures incoming notifications via `NotificationListenerService` into a local Room database (no internet permission required).
-- **Instant Full-Text Search**: Room FTS4 search across app names, senders, titles, and message bodies.
-- **Smart Filtering & Deduplication**: Skips empty group-summary shells, download progress bars, ongoing media ticks, and rapid duplicate updates.
-- **MessagingStyle Support**: Extracts full chat sender names and multi-line text (including messages later unsent/deleted).
-- **Quick Settings Tile**: Add **Zapt Log** to ColorOS Control Center (or pin Zapt in Smart Sidebar) for one-tap access.
-- **Privacy & Retention**: Per-app mute/ignore list, optional biometric lock, configurable auto-prune (7d / 30d / 90d / Forever), and JSON export.
-- **Releases**: Every push to main builds a signed APK and publishes it as `Zapt-<version>.apk` on the [Releases](https://github.com/Aem2512/Zapt/releases) page, with notes from `CHANGELOG.md`.
+- **Notification log**: every notification you get is saved on the phone, grouped by day. Nothing is sent anywhere.
+- **Search**: full-text search across apps, senders, titles and messages, plus one-tap app filters.
+- **Chat apps**: keeps the sender and the full message, even if it is later unsent or deleted.
+- **Details**: tap a notification to copy its text, open the app, see everything from that app, mute it or delete it.
+- **Clean log**: skips group summaries, progress bars, ongoing and media notifications, and quick repeats.
+- **Privacy**: App Lock (fingerprint, face or screen lock), Muted Apps, and auto-delete after a week, a month, 3 months, a year, or never.
+- **Quick Settings tile**, JSON export, settings backup, and in-app updates from this repository's releases.
 
-## ColorOS 17 Setup Tips
-1. Grant **Notification Access** to Zapt from the in-app prompt.
-2. Open **Settings → ColorOS Background & Auto-Launch** inside Zapt and enable **Allow background activity** and **Allow auto-launch** so ColorOS doesn't kill the listener.
-3. Optional: Add the **Zapt Log** Quick Settings tile or pin Zapt to **Smart Sidebar**.
+## Install
+Download `Zapt-<version>.apk` from [Releases](https://github.com/Aem2512/Zapt/releases). Then, in Zapt's Settings:
+1. Turn on **Notification Access**.
+2. Set **Battery** to Unrestricted.
+3. On ColorOS, allow **Auto Launch** and background activity, so the listener keeps running.
 
-## Push to Your GitHub
-```bash
-unzip zapt-android.zip -d zapt
-cd zapt
-git init -b main
-git add .
-git commit -m "Initial commit: Zapt notification logger for Android"
-gh repo create zapt --public --source=. --remote=origin --push
-```
-*(Or create an empty repo on github.com and run `git remote add origin https://github.com/<your-username>/zapt.git && git push -u origin main`.)*
+## Building
+CI builds Zapt as a module of [COUI17](https://github.com/TIANLI0/COUI17) (pinned by commit), then signs it in a separate job and publishes it to Releases. Notes come from `CHANGELOG.md`.
+
+## License
+GPL-3.0. Built with COUI17 by TIANLI0 (Apache-2.0).

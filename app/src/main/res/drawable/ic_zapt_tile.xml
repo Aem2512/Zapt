@@ -1,21 +1,26 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Quick Settings tile and update notification: Zapt's card with the bolt cut out. -->
+<!-- Quick Settings tile and update notification: Zapt's banner with the bolt cut out. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="24dp"
     android:height="24dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
     <group
-        android:pivotX="54.5"
+        android:pivotX="54"
         android:pivotY="54"
-        android:scaleX="1.65"
-        android:scaleY="1.65">
-        <path
-            android:fillColor="#80FFFFFF"
-            android:pathData="M42,25H67a6,6 0,0 1,6 6V32H36V31a6,6 0,0 1,6 -6Z" />
-        <path
-            android:fillColor="#FFFFFFFF"
-            android:fillType="evenOdd"
-            android:pathData="M38,32H71a8,8 0,0 1,8 8V75a8,8 0,0 1,-8 8H38a8,8 0,0 1,-8 -8V40a8,8 0,0 1,8 -8Z M58.5,41L45,60.5H53.5L50.5,74L64,54H55.5Z" />
+        android:scaleX="1.5"
+        android:scaleY="1.5">
+        <group android:translateY="-4.5">
+            <path
+                android:fillColor="#38FFFFFF"
+                android:pathData="M37,77H71V78a5,5 0,0 1,-5 5H42a5,5 0,0 1,-5 -5Z" />
+            <path
+                android:fillColor="#61FFFFFF"
+                android:pathData="M32,70H76V71a6,6 0,0 1,-6 6H38a6,6 0,0 1,-6 -6Z" />
+            <path
+                android:fillColor="#FFFFFFFF"
+                android:fillType="evenOdd"
+                android:pathData="M34,34H74a8,8 0,0 1,8 8V62a8,8 0,0 1,-8 8H34a8,8 0,0 1,-8 -8V42a8,8 0,0 1,8 -8Z M58,39L46,54H53L50,65L62,49.5H55Z" />
+        </group>
     </group>
 </vector>
