@@ -9,7 +9,7 @@ A non-root Android notification logger inspired by Litten/Alexandra's iOS tweak 
 - **MessagingStyle Support**: Extracts full chat sender names and multi-line text (including messages later unsent/deleted).
 - **Quick Settings Tile**: Add **Zapt Log** to ColorOS Control Center (or pin Zapt in Smart Sidebar) for one-tap access.
 - **Privacy & Retention**: Per-app mute/ignore list, optional biometric lock, configurable auto-prune (7d / 30d / 90d / Forever), and JSON export.
-- **GitHub Actions CI**: Includes `.github/workflows/build.yml` to automatically compile a debug APK on every push.
+- **Releases**: Every push to main builds a signed APK and publishes it as `Zapt-<version>.apk` on the [Releases](https://github.com/Aem2512/Zapt/releases) page, with notes from `CHANGELOG.md`.
 
 ## ColorOS 17 Setup Tips
 1. Grant **Notification Access** to Zapt from the in-app prompt.
