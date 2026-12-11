@@ -1,6 +1,10 @@
 # Changelog
 
 
+
+## 1.2.2
+- The card with the icon is only on the log now, not in Settings.
+- Its glow is the icon's own colour instead of the phone's theme colour.
 ## 1.2.1
 - Cleaner icons: no thin light edge around the frosted card.
 - The springy card with the icon is now at the top of the log too, and it shows the icon without its dark tile.

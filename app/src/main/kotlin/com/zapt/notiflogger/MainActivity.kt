@@ -1378,7 +1378,7 @@ private fun SettingsPage(tick: Int, back: () -> Unit, go: (Screen) -> Unit) {
     }
 
     Page(title = "Settings", onBack = back, immersive = true) {
-        StretchList {
+        PageList {
             if (!access) item { Warning("Zapt isn't logging", "Notification access is off. Tap to turn it on.") { openAccess(ctx) } }
             item { SectionHeader("Setup") }
             item {
@@ -1620,7 +1620,14 @@ private fun StretchList(content: LazyListScope.() -> Unit) {
 @Composable
 private fun Hero(pull: Float) {
     val ctx = LocalContext.current
-    val glow = remember { try { Color(ctx.getColor(android.R.color.system_accent1_400)) } catch (_: Throwable) { Color(0xFF7B6BFF) } }
+    // The glow is the icon's own colour.
+    val glow = remember {
+        when (Prefs.icon(ctx)) {
+            "z3" -> Color(0xFF3A9CFF)
+            "z7" -> Color(0xFF4FD3F3)
+            else -> Color(0xFF9070F8)
+        }
+    }
     val extra = with(LocalDensity.current) { pull.toDp() }
     val shape = RoundedCornerShape(28.dp)
     val breath by rememberInfiniteTransition(label = "hero").animateFloat(
