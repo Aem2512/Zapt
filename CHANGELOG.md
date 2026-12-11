@@ -4,6 +4,9 @@
 
 
 
+
+## 1.2.5
+- Fixed: the update check could say "Up to date" when a newer version was out. When GitHub's API refuses (its hourly limit), the check now asks the releases page instead, which has no such limit.
 ## 1.2.4
 - Check Now: the limit is 3 GitHub checks in 3 minutes (was 30).
 ## 1.2.3
