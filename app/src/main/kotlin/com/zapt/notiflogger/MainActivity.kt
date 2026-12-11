@@ -20,6 +20,45 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.border
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.detectTransformGestures
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.input.ImeAction
+import android.content.pm.PackageManager
+import io.github.suqi8.coui.kmp.basic.TextField
+import io.github.suqi8.coui.kmp.icon.extended.Close
+import io.github.suqi8.coui.kmp.icon.extended.File
+import io.github.suqi8.coui.kmp.icon.extended.Link
+import io.github.suqi8.coui.kmp.icon.extended.SelectAll
+import io.github.suqi8.coui.kmp.icon.extended.Send
+import io.github.suqi8.coui.kmp.icon.extended.Theme
+import kotlinx.coroutines.delay
+import kotlin.math.roundToInt
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.RepeatMode
@@ -233,18 +272,36 @@ private fun canLock(ctx: Context): Boolean = try {
 
 private fun lockWanted(ctx: Context) = Prefs.on(ctx, Prefs.LOCK) && canLock(ctx)
 
-private enum class Screen { Log, Detail, Settings, Retention, Muted, Updates, Advanced, Versions }
+private enum class Screen { Guide, Log, Detail, Settings, Retention, Muted, Words, Icons, Updates, Advanced, Versions }
+
+/** Opens a saved picture full screen (sender photos, notification pictures). */
+private val LocalViewer = compositionLocalOf<(String) -> Unit> { {} }
 
 @Composable
 private fun ZaptApp(tick: Int, start: String?, locked: Boolean, unlock: () -> Unit) {
     val ctx = LocalContext.current
-    var screen by rememberSaveable { mutableStateOf(if (start == "updates") Screen.Updates else Screen.Log) }
+    var screen by rememberSaveable {
+        mutableStateOf(
+            when {
+                start == "updates" -> Screen.Updates
+                !Prefs.on(ctx, Prefs.GUIDE_DONE) -> Screen.Guide
+                else -> Screen.Log
+            },
+        )
+    }
+    var viewName by rememberSaveable { mutableStateOf("") }
+    var viewerOn by rememberSaveable { mutableStateOf(false) }
+    val finishGuide = {
+        Prefs.set(ctx, Prefs.GUIDE_DONE, true)
+        screen = Screen.Log
+    }
     var detail by rememberSaveable { mutableLongStateOf(0L) }
     // The log's search and app filter live here, so they stay when you open a notification.
     var query by rememberSaveable { mutableStateOf("") }
     var pkg by rememberSaveable { mutableStateOf<String?>(null) }
     val back = {
         screen = when (screen) {
+            Screen.Guide -> { Prefs.set(ctx, Prefs.GUIDE_DONE, true); Screen.Log }
             Screen.Log, Screen.Detail, Screen.Settings -> Screen.Log
             Screen.Versions -> Screen.Advanced
             else -> Screen.Settings
@@ -264,7 +321,7 @@ private fun ZaptApp(tick: Int, start: String?, locked: Boolean, unlock: () -> Un
     COUI17Theme(accent = accent, platformMaterials = true) {
         BackHandler(enabled = !locked && screen != Screen.Log) { back() }
         Box(Modifier.fillMaxSize().background(pageContainerColor())) {
-            CompositionLocalProvider(LocalBlurEnabled provides true) {
+            CompositionLocalProvider(LocalBlurEnabled provides true, LocalViewer provides { viewName = it; viewerOn = true }) {
                 AnimatedContent(
                     targetState = if (locked) null else screen,
                     transitionSpec = {
@@ -292,12 +349,23 @@ private fun ZaptApp(tick: Int, start: String?, locked: Boolean, unlock: () -> Un
                         Screen.Settings -> SettingsPage(tick, back) { screen = it }
                         Screen.Retention -> RetentionPage(back)
                         Screen.Muted -> MutedPage(back)
+                        Screen.Guide -> GuidePage(tick, finishGuide)
+                        Screen.Words -> WordsPage(back)
+                        Screen.Icons -> IconsPage(back)
                         Screen.Updates -> UpdatesPage(back, tick)
                         Screen.Advanced -> AdvancedPage(back, { screen = Screen.Versions }) { screen = Screen.Log }
                         Screen.Versions -> VersionsPage(back)
                     }
                 }
             }
+            AnimatedVisibility(
+                visible = viewerOn && !locked,
+                enter = fadeIn(tween(220)) + scaleIn(tween(280), initialScale = 0.96f),
+                exit = fadeOut(tween(200)) + scaleOut(tween(220), targetScale = 0.96f),
+            ) {
+                Viewer(viewName) { viewerOn = false }
+            }
+            BackHandler(enabled = viewerOn) { viewerOn = false }
         }
     }
 }
@@ -589,11 +657,58 @@ private fun LogPage(
     }
     val apps by produceState(emptyList<AppCount>(), ver) { value = withContext(Dispatchers.IO) { Store.apps(ctx) } }
     val groups = remember(entries) { entries.orEmpty().groupBy { dayOf(it.time) } }
+    val scope = rememberCoroutineScope()
+    val words = remember(tick) { Prefs.words(ctx) }
+    val codes = remember(tick) { Prefs.on(ctx, Prefs.CODES) }
+    // Long-press a notification to select; then tap others, and copy or delete them together.
+    var selected by remember { mutableStateOf(setOf<Long>()) }
+    var askDelete by remember { mutableStateOf(false) }
+    val selecting = selected.isNotEmpty()
+    LaunchedEffect(entries) {
+        val ids = entries.orEmpty().map { it.id }.toSet()
+        if (selected.any { it !in ids }) selected = selected.filter { it in ids }.toSet()
+    }
+    BackHandler(enabled = selecting) { selected = emptySet() }
+    fun toggle(id: Long) {
+        selected = if (id in selected) selected - id else selected + id
+    }
+    if (askDelete) {
+        val n = selected.size
+        Confirm(
+            if (n == 1) "Delete 1 Notification?" else "Delete $n Notifications?",
+            "They are deleted from the log. This can't be undone.",
+            "Delete",
+            onConfirm = {
+                val ids = selected
+                selected = emptySet()
+                scope.launch { withContext(Dispatchers.IO) { Store.delete(ctx, ids) } }
+            },
+        ) { askDelete = false }
+    }
 
     Page(
-        title = "Zapt",
+        title = if (selecting) "${selected.size} Selected" else "Zapt",
+        onBack = if (selecting) ({ selected = emptySet() }) else null,
+        large = true,
         immersive = true,
-        actions = { ToolbarIcon(COUIIcons.SettingsIcon, "Settings", settings) },
+        actions = {
+            if (selecting) {
+                ToolbarIcon(COUIIcons.SelectAll, "Select All") {
+                    val all = entries.orEmpty().map { it.id }.toSet()
+                    selected = if (selected.containsAll(all)) emptySet() else all
+                }
+                ToolbarIcon(COUIIcons.Copy, "Copy") {
+                    val text = entries.orEmpty().filter { it.id in selected }.joinToString("\n\n") { e ->
+                        listOf(e.app + " · " + timeOf(ctx, e.time), e.title, e.body).filter { it.isNotBlank() }.joinToString("\n")
+                    }
+                    copy(ctx, text)
+                    selected = emptySet()
+                }
+                ToolbarIcon(COUIIcons.Delete, "Delete") { askDelete = true }
+            } else {
+                ToolbarIcon(COUIIcons.SettingsIcon, "Settings", settings)
+            }
+        },
     ) {
         PageList {
             if (!access) {
@@ -651,41 +766,239 @@ private fun LogPage(
                 item(key = "d$day") { SectionHeader(dayName(day), Modifier.animateItem()) }
                 itemsIndexed(rows, key = { _, e -> e.id }) { i, e ->
                     val pos = cardListPositionOf(i, rows.size)
-                    LazyGroupRow(pos, Modifier.animateItem()) { LogRow(e, pos, i > 0) { open(e.id) } }
+                    LazyGroupRow(pos, Modifier.animateItem()) {
+                        LogRow(
+                            e, pos, i > 0, selecting, e.id in selected, words, codes,
+                            onClick = { if (selecting) toggle(e.id) else open(e.id) },
+                            onLongClick = { toggle(e.id) },
+                            onDelete = { scope.launch { withContext(Dispatchers.IO) { Store.delete(ctx, e.id) } } },
+                        )
+                    }
                 }
             }
         }
     }
 }
 
-/** One notification in the log: app icon, app and time, title, and up to three lines of text. */
+/**
+ * One notification in the log: the sender's photo (with the app's icon on its corner) or the app
+ * icon, app and time, title, up to three lines with codes and your words highlighted, and the
+ * picture. Swipe left for Delete (all the way deletes it); long-press to select.
+ */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun LogRow(e: Entry, pos: CardListPosition, divider: Boolean, onClick: () -> Unit) {
+private fun LogRow(
+    e: Entry, pos: CardListPosition, divider: Boolean, selecting: Boolean, selected: Boolean,
+    words: List<String>, codes: Boolean, onClick: () -> Unit, onLongClick: () -> Unit, onDelete: () -> Unit,
+) {
     val ctx = LocalContext.current
     val dim = COUITheme.colorScheme.onSurfaceSecondary
-    Box(Modifier.fillMaxWidth().clip(groupRowShape(pos)).clickable(onClick = onClick)) {
-        if (divider) {
-            Box(Modifier.padding(start = 64.dp, end = 16.dp).fillMaxWidth().height(0.5.dp).background(dim.copy(alpha = 0.18f)))
+    val accent = accentColor()
+    val scope = rememberCoroutineScope()
+    val density = LocalDensity.current
+    val dx = remember { Animatable(0f) }
+    var width by remember { mutableIntStateOf(1) }
+    val reveal = with(density) { 84.dp.toPx() }
+    val selW by animateDpAsState(if (selecting) 34.dp else 0.dp, spring(dampingRatio = 1f, stiffness = 500f), label = "sel")
+    val body = remember(e.body, words, codes, accent) { highlight(e.body, words, codes, accent) }
+    LaunchedEffect(selecting) { if (selecting) dx.animateTo(0f) }
+    fun remove() {
+        scope.launch {
+            dx.animateTo(-width.toFloat(), tween(200))
+            onDelete()
         }
-        Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.Top) {
-            AppIcon(e.pkg, 36.dp)
-            Spacer(Modifier.width(12.dp))
-            Column(Modifier.weight(1f)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(
-                        text = e.app, fontSize = 13.sp, color = dim, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f),
-                    )
-                    Text(text = timeOf(ctx, e.time), fontSize = 12.sp, color = dim, modifier = Modifier.padding(start = 8.dp))
-                }
-                if (e.title.isNotBlank()) {
-                    Text(text = e.title, fontSize = 16.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                }
-                if (e.body.isNotBlank()) {
-                    Text(text = e.body, fontSize = 14.sp, color = dim, maxLines = 3, overflow = TextOverflow.Ellipsis)
+    }
+    fun settle() {
+        scope.launch {
+            val v = dx.value
+            val s = spring<Float>(dampingRatio = 0.9f, stiffness = 520f)
+            when {
+                v < -width * 0.5f -> remove()
+                v < -reveal * 0.55f -> dx.animateTo(-reveal, s)
+                else -> dx.animateTo(0f, s)
+            }
+        }
+    }
+    Box(Modifier.fillMaxWidth().clip(groupRowShape(pos)).onSizeChanged { width = maxOf(1, it.width) }) {
+        // The red Delete area, uncovered as the row slides left.
+        Box(Modifier.matchParentSize()) {
+            val w = with(density) { (-dx.value).coerceAtLeast(0f).toDp() }
+            Box(
+                Modifier
+                    .align(Alignment.CenterEnd)
+                    .fillMaxHeight()
+                    .width(w)
+                    .background(Color(0xFFFF3B30))
+                    .clickable(enabled = dx.value < -1f) { remove() },
+                contentAlignment = Alignment.Center,
+            ) {
+                Column(Modifier.alpha(((w.value - 30f) / 40f).coerceIn(0f, 1f)), horizontalAlignment = Alignment.CenterHorizontally) {
+                    Icon(COUIIcons.Delete, contentDescription = null, tint = Color.White, modifier = Modifier.size(20.dp))
+                    Text(text = "Delete", fontSize = 12.sp, color = Color.White, maxLines = 1)
                 }
             }
         }
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .offset { IntOffset(dx.value.roundToInt(), 0) }
+                .pointerInput(selecting) {
+                    if (selecting) return@pointerInput
+                    detectHorizontalDragGestures(onDragEnd = { settle() }, onDragCancel = { settle() }) { ch, amount ->
+                        ch.consume()
+                        scope.launch { dx.snapTo((dx.value + amount).coerceIn(-width.toFloat(), 0f)) }
+                    }
+                }
+                .combinedClickable(
+                    onClick = { if (dx.value < -1f) settle0(scope, dx) else onClick() },
+                    onLongClick = onLongClick,
+                ),
+        ) {
+            if (divider) {
+                Box(Modifier.padding(start = 68.dp, end = 16.dp).fillMaxWidth().height(0.5.dp).background(dim.copy(alpha = 0.18f)))
+            }
+            Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.Top) {
+                Box(Modifier.width(selW).height(40.dp), contentAlignment = Alignment.CenterStart) {
+                    if (selW > 2.dp) SelectDot(selected, accent)
+                }
+                Avatar(e, 40.dp)
+                Spacer(Modifier.width(12.dp))
+                Column(Modifier.weight(1f)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            text = e.app, fontSize = 13.sp, color = dim, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f, fill = false),
+                        )
+                        TagPill(e.tag)
+                        Spacer(Modifier.weight(1f))
+                        Text(text = timeOf(ctx, e.time), fontSize = 12.sp, color = dim, modifier = Modifier.padding(start = 8.dp))
+                    }
+                    if (e.title.isNotBlank()) {
+                        Text(text = e.title, fontSize = 16.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                    if (e.body.isNotBlank()) {
+                        Text(text = body, fontSize = 14.sp, color = dim, maxLines = 3, overflow = TextOverflow.Ellipsis)
+                    }
+                }
+                if (e.pic.isNotEmpty()) Thumb(e.pic, 48.dp, Modifier.padding(start = 10.dp, top = 2.dp))
+            }
+        }
+    }
+}
+
+private fun settle0(scope: kotlinx.coroutines.CoroutineScope, dx: Animatable<Float, androidx.compose.animation.core.AnimationVector1D>) {
+    scope.launch { dx.animateTo(0f, spring(dampingRatio = 0.9f, stiffness = 520f)) }
+}
+
+/** The round tick of a selected row; it fills and empties smoothly. */
+@Composable
+private fun SelectDot(on: Boolean, accent: Color) {
+    val a by animateFloatAsState(if (on) 1f else 0f, tween(160), label = "dot")
+    Box(
+        Modifier
+            .size(22.dp)
+            .border(1.5.dp, COUITheme.colorScheme.onSurfaceSecondary.copy(alpha = 0.5f * (1f - a)), CircleShape)
+            .background(accent.copy(alpha = a), CircleShape),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(COUIIcons.Ok, contentDescription = null, tint = Color.White.copy(alpha = a), modifier = Modifier.size(14.dp))
+    }
+}
+
+/** "Deleted" or "Edited": the sender took the message back or changed it. */
+@Composable
+private fun TagPill(tag: Int) {
+    if (tag == 0) return
+    val (label, color) = if (tag == Store.DELETED) "Deleted" to Color(0xFFFF453A) else "Edited" to Color(0xFFFF9F0A)
+    Text(
+        text = label, fontSize = 11.sp, fontWeight = FontWeight.Medium, color = color, maxLines = 1,
+        modifier = Modifier
+            .padding(start = 6.dp)
+            .background(color.copy(alpha = 0.16f), RoundedCornerShape(50))
+            .padding(horizontal = 7.dp, vertical = 1.dp),
+    )
+}
+
+/** The phone's accent colour (Material You / ColorOS theme colour). */
+@Composable
+private fun accentColor(shade: Int = android.R.color.system_accent1_400): Color {
+    val ctx = LocalContext.current
+    return remember(shade) { try { Color(ctx.getColor(shade)) } catch (_: Throwable) { Color(0xFF7B6BFF) } }
+}
+
+/** Codes, tracking and order numbers and links in the accent colour; your own words on a soft yellow. */
+private fun highlight(text: String, words: List<String>, codes: Boolean, accent: Color): AnnotatedString {
+    if (text.isEmpty() || (!codes && words.isEmpty())) return AnnotatedString(text)
+    return buildAnnotatedString {
+        append(text)
+        if (codes) {
+            for (h in Codes.find(text)) {
+                val st = when (h.kind) {
+                    Codes.CODE -> SpanStyle(color = accent, fontWeight = FontWeight.Bold, background = accent.copy(alpha = 0.16f), letterSpacing = 0.6.sp)
+                    Codes.LINK -> SpanStyle(color = accent)
+                    else -> SpanStyle(color = accent, fontWeight = FontWeight.Medium)
+                }
+                addStyle(st, h.start, h.end)
+            }
+        }
+        // Lower case letter by letter, so positions match the text (Turkish İ stays one letter).
+        val low = String(CharArray(text.length) { text[it].lowercaseChar() })
+        for (w in words) {
+            val k = String(CharArray(w.length) { w[it].lowercaseChar() })
+            if (k.isBlank()) continue
+            var i = low.indexOf(k)
+            while (i >= 0) {
+                addStyle(SpanStyle(background = Color(0x55FFC93C), fontWeight = FontWeight.Medium), i, i + k.length)
+                i = low.indexOf(k, i + k.length)
+            }
+        }
+    }
+}
+
+/** Copies text. Codes are marked sensitive, so Android hides them in its clipboard preview. */
+private fun copy(ctx: Context, text: String, sensitive: Boolean = false) {
+    val clip = ClipData.newPlainText("Zapt", text)
+    if (sensitive) clip.description.extras = android.os.PersistableBundle().apply { putBoolean("android.content.extra.IS_SENSITIVE", true) }
+    ctx.getSystemService(ClipboardManager::class.java)?.setPrimaryClip(clip)
+}
+
+/** The sender's photo with the app's icon on its corner, like Cue; just the app icon when there is no photo. */
+@Composable
+private fun Avatar(e: Entry, size: Dp, tappable: Boolean = false) {
+    if (e.avatar.isEmpty()) {
+        AppIcon(e.pkg, size)
+        return
+    }
+    val ctx = LocalContext.current
+    val viewer = LocalViewer.current
+    val px = with(LocalDensity.current) { size.roundToPx() }
+    val bmp by produceState<ImageBitmap?>(null, e.avatar) {
+        value = withContext(Dispatchers.IO) { Pics.thumb(ctx, e.avatar, px)?.asImageBitmap() }
+    }
+    val shown by animateFloatAsState(if (bmp != null) 1f else 0f, tween(220), label = "avatar")
+    Box(Modifier.size(size)) {
+        Box(
+            Modifier
+                .fillMaxSize()
+                .clip(CircleShape)
+                .background(Color(0x22888888))
+                .then(if (tappable) Modifier.clickable { viewer(e.avatar) } else Modifier),
+        ) {
+            bmp?.let { Image(it, contentDescription = null, modifier = Modifier.fillMaxSize().alpha(shown), contentScale = ContentScale.Crop) }
+        }
+        Box(Modifier.align(Alignment.BottomEnd).offset(x = size * 0.08f, y = size * 0.08f)) { AppIcon(e.pkg, size * 0.44f) }
+    }
+}
+
+/** A small rounded copy of a notification's picture. */
+@Composable
+private fun Thumb(name: String, size: Dp, modifier: Modifier = Modifier) {
+    val ctx = LocalContext.current
+    val px = with(LocalDensity.current) { size.roundToPx() }
+    val bmp by produceState<ImageBitmap?>(null, name) { value = withContext(Dispatchers.IO) { Pics.thumb(ctx, name, px)?.asImageBitmap() } }
+    val shown by animateFloatAsState(if (bmp != null) 1f else 0f, tween(220), label = "thumb")
+    Box(modifier.size(size).clip(RoundedCornerShape(10.dp)).background(Color(0x22888888))) {
+        bmp?.let { Image(it, contentDescription = null, modifier = Modifier.fillMaxSize().alpha(shown), contentScale = ContentScale.Crop) }
     }
 }
 
@@ -695,9 +1008,14 @@ private fun LogRow(e: Entry, pos: CardListPosition, divider: Boolean, onClick: (
 private fun DetailPage(id: Long, back: () -> Unit, filter: (String) -> Unit) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
-    val e by produceState<Entry?>(null, id) { value = withContext(Dispatchers.IO) { Store.get(ctx, id) } }
-    var copied by remember { mutableStateOf(false) }
+    val ver by Store.changes.collectAsState()
+    val e by produceState<Entry?>(null, id, ver) { value = withContext(Dispatchers.IO) { Store.get(ctx, id) } }
+    var copied by remember { mutableStateOf<String?>(null) }
     var askDeleteApp by remember { mutableStateOf(false) }
+    val codesOn = remember { Prefs.on(ctx, Prefs.CODES) }
+    val words = remember { Prefs.words(ctx) }
+    val accent = accentColor()
+    val viewer = LocalViewer.current
     val item = e
 
     if (askDeleteApp && item != null) {
@@ -716,10 +1034,13 @@ private fun DetailPage(id: Long, back: () -> Unit, filter: (String) -> Unit) {
                 GroupCard {
                     Column(Modifier.fillMaxWidth().padding(16.dp)) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            AppIcon(item.pkg, 40.dp)
-                            Spacer(Modifier.width(12.dp))
-                            Column {
-                                Text(text = item.app, fontSize = 16.sp, fontWeight = FontWeight.Medium)
+                            Avatar(item, 48.dp, tappable = true)
+                            Spacer(Modifier.width(14.dp))
+                            Column(Modifier.weight(1f)) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Text(text = item.app, fontSize = 16.sp, fontWeight = FontWeight.Medium)
+                                    TagPill(item.tag)
+                                }
                                 Text(
                                     text = dayName(dayOf(item.time)) + ", " + timeOf(ctx, item.time),
                                     fontSize = 13.sp,
@@ -733,7 +1054,8 @@ private fun DetailPage(id: Long, back: () -> Unit, filter: (String) -> Unit) {
                                     Text(text = item.title, fontSize = 18.sp, fontWeight = FontWeight.Medium, modifier = Modifier.padding(top = 16.dp))
                                 }
                                 if (item.body.isNotBlank()) {
-                                    Text(text = item.body, fontSize = 15.sp, modifier = Modifier.padding(top = 6.dp))
+                                    val body = remember(item.body) { highlight(item.body, words, codesOn, accent) }
+                                    Text(text = body, fontSize = 15.sp, modifier = Modifier.padding(top = 6.dp))
                                 }
                                 if (item.sub.isNotBlank()) {
                                     Text(
@@ -741,6 +1063,41 @@ private fun DetailPage(id: Long, back: () -> Unit, filter: (String) -> Unit) {
                                         modifier = Modifier.padding(top = 10.dp),
                                     )
                                 }
+                            }
+                        }
+                    }
+                }
+            }
+            if (item.tag == Store.DELETED) {
+                item { Warning("Deleted by the sender", "Zapt kept the original message above.", Color(0xFFFF453A)) {} }
+            } else if (item.tag == Store.EDITED) {
+                item { Warning("Edited by the sender", "It now says: " + item.now, Color(0xFFFF9F0A)) {} }
+            }
+            if (item.pic.isNotEmpty()) {
+                item { Picture(item.pic) { viewer(item.pic) } }
+            }
+            val code = if (codesOn) Codes.code(item.body) ?: Codes.code(item.title) else null
+            if (code != null) item { CodeCard(code.value) }
+            val hits = if (codesOn) Codes.find(item.title + "\n" + item.body).filter { it.kind != Codes.CODE }.distinctBy { it.value } else emptyList()
+            if (hits.isNotEmpty()) {
+                item {
+                    GroupCard {
+                        hits.forEachIndexed { i, h ->
+                            val pos = cardListPositionOf(i, hits.size)
+                            if (h.kind == Codes.LINK) {
+                                ArrowPreference(
+                                    title = "Open Link", summary = h.value, startAction = tile(COUIIcons.Link, 0xFF0A84FF), cardListPosition = pos,
+                                    onClick = { open(ctx, Intent(Intent.ACTION_VIEW, Uri.parse(if (h.value.startsWith("www.")) "https://" + h.value else h.value)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) },
+                                )
+                            } else {
+                                ArrowPreference(
+                                    title = if (h.kind == Codes.TRACKING) "Tracking Number" else "Order Number",
+                                    summary = h.value,
+                                    startAction = tile(COUIIcons.Copy, 0xFF30B0C7),
+                                    statusText = if (copied == h.value) "Copied" else "Copy",
+                                    cardListPosition = pos,
+                                    onClick = { copy(ctx, h.value); copied = h.value },
+                                )
                             }
                         }
                     }
@@ -754,12 +1111,11 @@ private fun DetailPage(id: Long, back: () -> Unit, filter: (String) -> Unit) {
                     ArrowPreference(
                         title = "Copy Text",
                         startAction = tile(COUIIcons.Copy, 0xFF30B0C7),
-                        statusText = if (copied) "Copied" else null,
+                        statusText = if (copied == "text") "Copied" else null,
                         cardListPosition = cardListPositionOf(i++, n),
                         onClick = {
-                            val text = listOf(item.title, item.body).filter { it.isNotBlank() }.joinToString("\n")
-                            ctx.getSystemService(ClipboardManager::class.java)?.setPrimaryClip(ClipData.newPlainText("Zapt", text))
-                            copied = true
+                            copy(ctx, listOf(item.title, item.body).filter { it.isNotBlank() }.joinToString("\n"))
+                            copied = "text"
                         },
                     )
                     if (launch != null) {
@@ -804,6 +1160,189 @@ private fun DetailPage(id: Long, back: () -> Unit, filter: (String) -> Unit) {
                 }
             }
         }
+    }
+}
+
+/** A notification's picture, as wide as the card. Tap for full screen. */
+@Composable
+private fun Picture(name: String, onClick: () -> Unit) {
+    val ctx = LocalContext.current
+    val bmp by produceState<ImageBitmap?>(null, name) { value = withContext(Dispatchers.IO) { Pics.thumb(ctx, name, 1440)?.asImageBitmap() } }
+    val shown by animateFloatAsState(if (bmp != null) 1f else 0f, tween(260), label = "pic")
+    val b = bmp
+    Box(
+        Modifier
+            .fillMaxWidth()
+            .padding(horizontal = PageDefaults.CardGutter)
+            .padding(bottom = PageDefaults.GroupSpacing)
+            .clip(RoundedCornerShape(20.dp))
+            .background(Color(0x22888888))
+            .aspectRatio(if (b != null) (b.width.toFloat() / b.height).coerceIn(0.5f, 2.5f) else 1.6f)
+            .clickable(onClick = onClick),
+    ) {
+        if (b != null) Image(b, contentDescription = null, modifier = Modifier.fillMaxSize().alpha(shown), contentScale = ContentScale.Crop)
+    }
+}
+
+/**
+ * The one-time code, big, on a dark glass card with a soft glow in the phone's accent colour.
+ * Tap the code or Copy Code to copy it (marked sensitive, so the clipboard preview hides it).
+ */
+@Composable
+private fun CodeCard(code: String) {
+    val ctx = LocalContext.current
+    val hi = accentColor(android.R.color.system_accent1_300)
+    val lo = accentColor(android.R.color.system_accent1_600)
+    var copied by remember { mutableStateOf(false) }
+    val flash by animateFloatAsState(if (copied) 1f else 0f, tween(420), label = "copied")
+    LaunchedEffect(copied) {
+        if (copied) {
+            delay(1800)
+            copied = false
+        }
+    }
+    val doCopy = { copy(ctx, code, sensitive = true); copied = true }
+    val shape = RoundedCornerShape(26.dp)
+    Box(
+        Modifier
+            .fillMaxWidth()
+            .padding(horizontal = PageDefaults.CardGutter)
+            .padding(bottom = PageDefaults.GroupSpacing)
+            .clip(shape)
+            .border(0.8.dp, Color.White.copy(alpha = 0.10f), shape),
+    ) {
+        Canvas(Modifier.matchParentSize()) {
+            drawRect(Brush.verticalGradient(listOf(Color(0xFF1D1F26), Color(0xFF0C0D10))))
+            drawRect(
+                Brush.radialGradient(
+                    listOf(hi.copy(alpha = 0.30f + 0.18f * flash), lo.copy(alpha = 0.10f), Color.Transparent),
+                    center = Offset(size.width / 2f, size.height * 0.34f), radius = size.width * 0.62f,
+                ),
+            )
+        }
+        Column(Modifier.fillMaxWidth().padding(20.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            Text(text = "One-time code", fontSize = 13.sp, color = Color.White.copy(alpha = 0.6f))
+            Text(
+                text = code,
+                fontSize = if (code.length > 6) 36.sp else 42.sp,
+                fontWeight = FontWeight.SemiBold,
+                fontFamily = FontFamily.Monospace,
+                letterSpacing = 6.sp,
+                color = Color.White,
+                maxLines = 1,
+                modifier = Modifier
+                    .padding(top = 6.dp)
+                    .clip(RoundedCornerShape(14.dp))
+                    .clickable { doCopy() }
+                    .padding(horizontal = 12.dp, vertical = 4.dp),
+            )
+            Text(
+                text = if (copied) "Copied" else "Tap the code to copy",
+                fontSize = 12.sp,
+                color = Color.White.copy(alpha = 0.45f + 0.4f * flash),
+                modifier = Modifier.padding(bottom = 16.dp),
+            )
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .height(50.dp)
+                    .clip(RoundedCornerShape(50))
+                    .background(Brush.horizontalGradient(listOf(hi, lo)))
+                    .clickable { doCopy() },
+                horizontalArrangement = Arrangement.Center,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(COUIIcons.Copy, contentDescription = null, tint = Color.White, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(8.dp))
+                Text(text = if (copied) "Copied" else "Copy Code", fontSize = 16.sp, fontWeight = FontWeight.Medium, color = Color.White)
+            }
+        }
+    }
+}
+
+/** A picture full screen: pinch or double-tap to zoom, save it to the gallery or to Files. */
+@Composable
+private fun Viewer(name: String, close: () -> Unit) {
+    val ctx = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val bmp by produceState<ImageBitmap?>(null, name) { value = withContext(Dispatchers.IO) { Pics.full(ctx, name)?.asImageBitmap() } }
+    val shown by animateFloatAsState(if (bmp != null) 1f else 0f, tween(260), label = "full")
+    var zoom by remember(name) { mutableStateOf(1f) }
+    var pan by remember(name) { mutableStateOf(Offset.Zero) }
+    val z by animateFloatAsState(zoom, spring(dampingRatio = 0.9f, stiffness = 600f), label = "zoom")
+    var status by remember(name) { mutableStateOf<String?>(null) }
+    val png = name.endsWith(".png")
+    val fileL = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument(if (png) "image/png" else "image/jpeg")) { uri ->
+        if (uri != null) scope.launch { status = if (withContext(Dispatchers.IO) { Pics.toFile(ctx, name, uri) }) "Saved" else "Couldn't save" }
+    }
+    Box(
+        Modifier
+            .fillMaxSize()
+            .background(Color.Black)
+            .pointerInput(name) {
+                detectTapGestures(onDoubleTap = {
+                    if (zoom > 1.01f) { zoom = 1f; pan = Offset.Zero } else zoom = 2.5f
+                })
+            }
+            .pointerInput(name) {
+                detectTransformGestures { _, p, k, _ ->
+                    zoom = (zoom * k).coerceIn(1f, 6f)
+                    pan = if (zoom <= 1.01f) Offset.Zero else pan + p
+                }
+            },
+    ) {
+        bmp?.let {
+            Image(
+                it, contentDescription = null, contentScale = ContentScale.Fit,
+                modifier = Modifier.fillMaxSize().alpha(shown).graphicsLayer {
+                    scaleX = z; scaleY = z; translationX = pan.x; translationY = pan.y
+                },
+            )
+        }
+        Box(
+            Modifier
+                .align(Alignment.TopEnd)
+                .statusBarsPadding()
+                .padding(14.dp)
+                .size(40.dp)
+                .clip(CircleShape)
+                .background(Color(0x66000000))
+                .clickable(onClick = close),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(COUIIcons.Close, contentDescription = "Close", tint = Color.White, modifier = Modifier.size(20.dp))
+        }
+        Column(
+            Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(16.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            val msg = status
+            AnimatedVisibility(visible = msg != null, enter = fadeIn(tween(200)), exit = fadeOut(tween(200))) {
+                Text(text = msg.orEmpty(), fontSize = 13.sp, color = Color.White.copy(alpha = 0.8f), modifier = Modifier.padding(bottom = 10.dp))
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Pill("Save to Gallery", COUIIcons.Download) {
+                    scope.launch { status = if (withContext(Dispatchers.IO) { Pics.toGallery(ctx, name) }) "Saved to Pictures/Zapt" else "Couldn't save" }
+                }
+                Pill("Save to Files", COUIIcons.File) { fileL.launch("Zapt_" + System.currentTimeMillis() + if (png) ".png" else ".jpg") }
+            }
+        }
+    }
+}
+
+@Composable
+private fun Pill(label: String, icon: ImageVector, onClick: () -> Unit) {
+    Row(
+        Modifier
+            .clip(RoundedCornerShape(50))
+            .background(Color(0x33FFFFFF))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 16.dp, vertical = 11.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(icon, contentDescription = null, tint = Color.White, modifier = Modifier.size(18.dp))
+        Spacer(Modifier.width(8.dp))
+        Text(text = label, fontSize = 14.sp, color = Color.White)
     }
 }
 
@@ -933,6 +1472,37 @@ private fun SettingsPage(tick: Int, back: () -> Unit, go: (Screen) -> Unit) {
                 }
             }
 
+            item { SectionHeader("Highlights") }
+            item {
+                GroupCard {
+                    val words = remember { Prefs.words(ctx).size }
+                    PrefSwitch(
+                        "Codes and Numbers", Prefs.CODES, cardListPositionOf(0, 2),
+                        summary = "One-time codes, tracking and order numbers and links stand out. Codes get a Copy Code button.",
+                        icon = tile(COUIIcons.Lock, 0xFF5E5CE6),
+                    )
+                    ArrowPreference(
+                        title = "Highlight Words",
+                        summary = "Your own words, like a name or a shop",
+                        startAction = tile(COUIIcons.Notes, 0xFFFFB300),
+                        statusText = if (words == 0) "None" else "$words",
+                        cardListPosition = cardListPositionOf(1, 2),
+                        onClick = { go(Screen.Words) },
+                    )
+                }
+            }
+            item {
+                GroupCard {
+                    ArrowPreference(
+                        title = "App Icon",
+                        startAction = tile(COUIIcons.Theme, 0xFF8B5CF6),
+                        statusText = remember { iconName(Prefs.icon(ctx)) },
+                        cardListPosition = cardListPositionOf(0, 1),
+                        onClick = { go(Screen.Icons) },
+                    )
+                }
+            }
+
             item { SectionHeader("Log") }
             item {
                 GroupCard {
@@ -957,6 +1527,19 @@ private fun SettingsPage(tick: Int, back: () -> Unit, go: (Screen) -> Unit) {
                         cardListPosition = cardListPositionOf(1, 2),
                         onClick = { askClear = true },
                     )
+                }
+            }
+            item { SectionHeader("Help") }
+            item {
+                GroupCard {
+                    ArrowPreference(
+                        title = "Setup Guide",
+                        summary = "Step by step, from notification access to a test",
+                        startAction = tile(COUIIcons.Help, 0xFF0A84FF),
+                        cardListPosition = cardListPositionOf(0, 2),
+                        onClick = { go(Screen.Guide) },
+                    )
+                    TestRow(cardListPositionOf(1, 2))
                 }
             }
             item {
@@ -1064,11 +1647,230 @@ private fun Hero(pull: Float) {
             )
         }
         val z = 1f + pull / 650f   // the icon grows as you pull
-        Image(
-            painter = painterResource(R.drawable.ic_launcher_fg),
-            contentDescription = null,
-            modifier = Modifier.requiredSize(300.dp * z * (1f + 0.02f * breath)),
-        )
+        val fg = remember { iconRes(Prefs.icon(ctx)) }
+        val side = 128.dp * z * (1f + 0.02f * breath)
+        Box(Modifier.size(side).clip(SquircleShape(side * 0.28f))) {
+            // The icon picture is the full adaptive layer (108 dp); the launcher shows its middle 72.
+            Image(painter = painterResource(fg), contentDescription = null, modifier = Modifier.requiredSize(side * 1.5f))
+        }
+    }
+}
+
+// ---------------------------------------------------------------- test, guide, words, icon
+
+/** Sends Zapt's made-up test notifications (asks for notification permission first on Android 13+). */
+@Composable
+private fun TestRow(pos: CardListPosition) {
+    val ctx = LocalContext.current
+    var sent by remember { mutableStateOf(false) }
+    val perm = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
+        if (ok) {
+            TestNotifs.send(ctx)
+            sent = true
+        }
+    }
+    ArrowPreference(
+        title = "Send Test Notifications",
+        summary = "Made-up chats with photos, codes, a long text, a picture, a link and a message that gets deleted.",
+        startAction = tile(COUIIcons.Send, 0xFF34C759),
+        statusText = if (sent) "Sent" else null,
+        cardListPosition = pos,
+        onClick = {
+            if (Build.VERSION.SDK_INT >= 33 &&
+                ctx.checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+            ) {
+                perm.launch(android.Manifest.permission.POST_NOTIFICATIONS)
+            } else {
+                TestNotifs.send(ctx)
+                sent = true
+            }
+        },
+    )
+}
+
+@Composable
+private fun GuidePage(tick: Int, done: () -> Unit) {
+    val ctx = LocalContext.current
+    val access = remember(tick) { ZaptNotificationListenerService.enabled(ctx) }
+    val battery = remember(tick) { batteryFree(ctx) }
+    val appInfo = { open(ctx, Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + ctx.packageName))) }
+    Page(title = "Set Up Zapt", onBack = done, immersive = true) {
+        PageList {
+            item { SectionHeader("1  Notification access") }
+            item {
+                GroupCard {
+                    ArrowPreference(
+                        title = "Allow Restricted Settings",
+                        summary = "Android blocks the next step for apps not from the Play Store. In App Info, tap ⋮ (top right), then Allow restricted settings.",
+                        startAction = tile(COUIIcons.Help, 0xFFFF9500),
+                        cardListPosition = cardListPositionOf(0, 2),
+                        onClick = appInfo,
+                    )
+                    ArrowPreference(
+                        title = "Notification Access",
+                        summary = "Turn on Zapt. It saves the notifications you get, on this phone only.",
+                        startAction = tile(COUIIcons.Messages, 0xFF0A84FF),
+                        statusText = if (access) "On" else "Set up",
+                        cardListPosition = cardListPositionOf(1, 2),
+                        onClick = { openAccess(ctx) },
+                    )
+                }
+            }
+            item { SectionHeader("2  Keep Zapt running") }
+            item {
+                GroupCard {
+                    ArrowPreference(
+                        title = "Battery: Unrestricted",
+                        summary = "So Android does not stop Zapt in the background and miss notifications.",
+                        startAction = tile(COUIIcons.Timer, 0xFF34C759),
+                        statusText = if (battery) "On" else "Allow",
+                        cardListPosition = cardListPositionOf(0, 2),
+                        onClick = if (battery) null else ({ askBattery(ctx) }),
+                    )
+                    ArrowPreference(
+                        title = "Auto Launch",
+                        summary = "ColorOS: turn on Zapt in Auto launch, and Allow background activity in its battery page.",
+                        startAction = tile(COUIIcons.Help, 0xFFFF9500),
+                        cardListPosition = cardListPositionOf(1, 2),
+                        onClick = { openBackground(ctx) },
+                    )
+                }
+            }
+            item { SectionHeader("3  Try it") }
+            item { GroupCard { TestRow(cardListPositionOf(0, 1)) } }
+            item {
+                Note(
+                    "Then open the log. You should see the test notifications with photos, a code with a Copy Code " +
+                        "button, a picture, and a message marked Deleted that still shows what it said.",
+                )
+            }
+            item {
+                GroupCard {
+                    ArrowPreference(
+                        title = "Done",
+                        summary = if (access) "Zapt is ready." else "You can come back here from Settings any time.",
+                        startAction = tile(COUIIcons.Ok, 0xFF34C759),
+                        cardListPosition = cardListPositionOf(0, 1),
+                        onClick = done,
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun WordsPage(back: () -> Unit) {
+    val ctx = LocalContext.current
+    val accent = accentColor()
+    var words by remember { mutableStateOf(Prefs.words(ctx)) }
+    var input by remember { mutableStateOf("") }
+    fun add() {
+        val w = input.trim()
+        if (w.isNotEmpty()) {
+            Prefs.word(ctx, w, true)
+            words = Prefs.words(ctx)
+            input = ""
+        }
+    }
+    Page(title = "Highlight Words", onBack = back, immersive = true) {
+        PageList {
+            item {
+                GroupCard {
+                    Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                        TextField(
+                            value = input,
+                            onValueChange = { input = it },
+                            modifier = Modifier.weight(1f),
+                            label = "Add a word",
+                            singleLine = true,
+                            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                            keyboardActions = KeyboardActions(onDone = { add() }),
+                        )
+                        Spacer(Modifier.width(12.dp))
+                        Box(
+                            Modifier.size(36.dp).clip(CircleShape).background(accent).clickable { add() },
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(COUIIcons.Add, contentDescription = "Add", tint = Color.White, modifier = Modifier.size(20.dp))
+                        }
+                    }
+                }
+            }
+            itemsIndexed(words, key = { _, w -> w }) { i, w ->
+                val pos = cardListPositionOf(i, words.size)
+                LazyGroupRow(pos, Modifier.animateItem()) {
+                    ArrowPreference(
+                        title = w,
+                        statusText = "Remove",
+                        cardListPosition = pos,
+                        onClick = { Prefs.word(ctx, w, false); words = Prefs.words(ctx) },
+                    )
+                }
+            }
+            item { Note("Notifications that contain one of these words are highlighted in the log. Upper or lower case doesn't matter.") }
+        }
+    }
+}
+
+/** The launcher icons you can pick: Settings › App Icon. Each is an activity alias in the manifest. */
+private val ICONS = listOf("z1", "z3", "z7", "z8")
+
+private fun iconName(k: String) = when (k) {
+    "z3" -> "Blue Stack"
+    "z7" -> "Ice Fan"
+    "z8" -> "Violet Layers"
+    else -> "Violet Stack"
+}
+
+private fun iconRes(k: String) = when (k) {
+    "z3" -> R.mipmap.ic_z3_fg
+    "z7" -> R.mipmap.ic_z7_fg
+    "z8" -> R.mipmap.ic_z8_fg
+    else -> R.mipmap.ic_z1_fg
+}
+
+private fun setIcon(ctx: Context, k: String) {
+    val pm = ctx.packageManager
+    fun comp(x: String) = ComponentName(ctx.packageName, "com.zapt.notiflogger.Icon" + x.uppercase())
+    // Turn the new one on first, so there is never a moment with no launcher icon.
+    pm.setComponentEnabledSetting(comp(k), PackageManager.COMPONENT_ENABLED_STATE_ENABLED, PackageManager.DONT_KILL_APP)
+    for (x in ICONS) {
+        if (x != k) pm.setComponentEnabledSetting(comp(x), PackageManager.COMPONENT_ENABLED_STATE_DISABLED, PackageManager.DONT_KILL_APP)
+    }
+    Prefs.icon(ctx, k)
+}
+
+@Composable
+private fun IconsPage(back: () -> Unit) {
+    val ctx = LocalContext.current
+    var cur by remember { mutableStateOf(Prefs.icon(ctx)) }
+    Page(title = "App Icon", onBack = back, immersive = true) {
+        PageList {
+            item {
+                GroupCard {
+                    ICONS.forEachIndexed { i, k ->
+                        RadioButtonPreference(
+                            title = iconName(k),
+                            selected = cur == k,
+                            onClick = {
+                                if (cur != k) {
+                                    cur = k
+                                    setIcon(ctx, k)
+                                }
+                            },
+                            startAction = {
+                                Box(Modifier.size(44.dp).clip(SquircleShape(12.dp))) {
+                                    Image(painter = painterResource(iconRes(k)), contentDescription = null, modifier = Modifier.requiredSize(66.dp))
+                                }
+                            },
+                            cardListPosition = cardListPositionOf(i, ICONS.size),
+                        )
+                    }
+                }
+            }
+            item { Note("ColorOS may take Zapt off your home screen when the icon changes. Add it again from the app drawer.") }
+        }
     }
 }
 

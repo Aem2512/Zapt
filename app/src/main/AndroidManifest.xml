@@ -26,12 +26,60 @@
         <activity
             android:name=".MainActivity"
             android:exported="true"
-            android:launchMode="singleTask">
+            android:launchMode="singleTask" />
+
+        <!-- The launcher icons you can pick in Settings › App Icon; one is enabled at a time. -->
+        <activity-alias
+            android:name=".IconZ1"
+            android:enabled="true"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher"
+            android:roundIcon="@mipmap/ic_launcher"
+            android:targetActivity=".MainActivity">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
-        </activity>
+        </activity-alias>
+
+        <activity-alias
+            android:name=".IconZ3"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_z3"
+            android:roundIcon="@mipmap/ic_z3"
+            android:targetActivity=".MainActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+
+        <activity-alias
+            android:name=".IconZ7"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_z7"
+            android:roundIcon="@mipmap/ic_z7"
+            android:targetActivity=".MainActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+
+        <activity-alias
+            android:name=".IconZ8"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_z8"
+            android:roundIcon="@mipmap/ic_z8"
+            android:targetActivity=".MainActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
 
         <service
             android:name=".service.ZaptNotificationListenerService"

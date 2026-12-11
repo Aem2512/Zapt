@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.2.0
+- Deleted and edited messages: when someone deletes or edits a chat message (WhatsApp, Telegram and other chat apps), Zapt keeps what it first said and tags it Deleted or Edited. Works in any language, even when the phone stays locked.
+- Sender photos with the app's icon on the corner, and notification pictures. Tap one to see it full screen, zoom in, and save it to the gallery or to Files.
+- One-time codes are found even when the sender doesn't follow the usual format (Turkish cargo and bank SMS too). A code card with Copy Code; tap the code to copy it. Copied codes are hidden in the clipboard preview.
+- Tracking numbers, order numbers and links are highlighted too, with Copy and Open buttons. Highlight Words: add your own words.
+- Swipe a notification left to delete it. Long-press to select several, then copy or delete them.
+- New icons: four frosted-glass designs to pick from in Settings › App Icon. Your home screen icon may need adding again once after this update.
+- Setup Guide on first launch, and Send Test Notifications in Settings.
+
 ## 1.1.0
 - New ColorOS 17 look, like Trace and Cue: the log is grouped by day, with a ColorOS search bar and app chips.
 - New icon: a violet notification card with a gold bolt.

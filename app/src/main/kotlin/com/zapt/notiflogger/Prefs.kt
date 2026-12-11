@@ -11,12 +11,17 @@ object Prefs {
     const val LOCK = "appLock"
     const val RETENTION = "retentionDays"
     const val MUTED = "mutedApps"
+    const val GUIDE_DONE = "guideDone"
+    const val CODES = "highlightCodes"
+    const val WORDS = "highlightWords"
+    const val ICON = "appIcon"
 
     private val DEFAULTS = mapOf(
         ENABLED to true,
         SKIP_ONGOING to true,
         SKIP_DUPES to true,
         LOCK to false,
+        CODES to true,
     )
 
     /** Days to keep; 0 keeps everything. */
@@ -26,7 +31,7 @@ object Prefs {
     fun sp(c: Context): SharedPreferences = c.getSharedPreferences("settings", Context.MODE_PRIVATE)
 
     /** Keys that are not settings: never backed up, imported or reset. */
-    val NOT_SETTINGS = setOf("updLatest", "updNotes", "updUrl", "updChecked", "updNotified", "updAuto")
+    val NOT_SETTINGS = setOf("updLatest", "updNotes", "updUrl", "updChecked", "updNotified", "updAuto", ICON, GUIDE_DONE)
 
     /** Every setting back to its default (update info stays). */
     fun resetAll(c: Context) {
@@ -47,6 +52,17 @@ object Prefs {
         if (on) s += pkg else s -= pkg
         sp(c).edit().putStringSet(MUTED, s).apply()
     }
+
+    /** Your own highlight words, as typed. */
+    fun words(c: Context): List<String> = (sp(c).getStringSet(WORDS, null) ?: emptySet()).sortedBy { it.lowercase() }
+    fun word(c: Context, w: String, on: Boolean) {
+        val s = (sp(c).getStringSet(WORDS, null) ?: emptySet()).toMutableSet()
+        if (on) s += w.trim() else s.removeAll { it.equals(w, true) }
+        sp(c).edit().putStringSet(WORDS, s).apply()
+    }
+
+    fun icon(c: Context): String = sp(c).getString(ICON, "z1") ?: "z1"
+    fun icon(c: Context, v: String) = sp(c).edit().putString(ICON, v).apply()
 
     fun retentionName(days: Int) = when (days) {
         0 -> "Forever"

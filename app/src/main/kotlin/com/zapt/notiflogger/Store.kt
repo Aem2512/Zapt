@@ -11,6 +11,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.update
 import org.json.JSONArray
 import org.json.JSONObject
+import java.io.File
 
 /** One logged notification. */
 class Entry(
@@ -22,6 +23,13 @@ class Entry(
     val sub: String,
     val convo: String,
     val time: Long,
+    /** [Store.DELETED] or [Store.EDITED] when the sender took the message back or changed it. */
+    val tag: Int = 0,
+    /** What the message says now (for example "This message was deleted"); [body] keeps the original. */
+    val now: String = "",
+    /** File names in [Store.pics]: the sender's photo and the notification's picture. */
+    val avatar: String = "",
+    val pic: String = "",
 )
 
 /** An app in the log and how many of its notifications are kept. */
@@ -32,6 +40,9 @@ class AppCount(val pkg: String, val app: String, val count: Int)
  * the phone. Every write bumps [changes], so open pages reload. Call from a background thread.
  */
 object Store {
+    const val DELETED = 1
+    const val EDITED = 2
+
     private val _changes = MutableStateFlow(0)
     val changes: StateFlow<Int> = _changes
 
@@ -43,7 +54,10 @@ object Store {
 
     private fun changed() = _changes.update { it + 1 }
 
-    private class Helper(c: Context) : SQLiteOpenHelper(c, "log.db", null, 1) {
+    /** Sender photos and notification pictures, kept with the log and deleted with it. */
+    fun pics(c: Context): File = File(c.filesDir, "pics").apply { mkdirs() }
+
+    private class Helper(c: Context) : SQLiteOpenHelper(c, "log.db", null, 2) {
         override fun onCreate(db: SQLiteDatabase) {
             db.execSQL(
                 "CREATE TABLE n (id INTEGER PRIMARY KEY AUTOINCREMENT, pkg TEXT NOT NULL, app TEXT NOT NULL, " +
@@ -58,20 +72,34 @@ object Store {
                 "CREATE TRIGGER n_ai AFTER INSERT ON n BEGIN " +
                     "INSERT INTO f(docid, app, title, body, convo) VALUES (new.id, new.app, new.title, new.body, new.convo); END",
             )
+            onUpgrade(db, 1, 2)
         }
 
-        override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {}
+        override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
+            if (oldVersion < 2) {
+                // 1.2.0: deleted and edited messages, sender photos and pictures.
+                db.execSQL("ALTER TABLE n ADD COLUMN mkey TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE n ADD COLUMN tag INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE n ADD COLUMN now TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE n ADD COLUMN avatar TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE n ADD COLUMN pic TEXT NOT NULL DEFAULT ''")
+                db.execSQL("CREATE INDEX n_mkey ON n(mkey)")
+            }
+        }
     }
 
     private fun Cursor.entries(): List<Entry> = use {
         val out = ArrayList<Entry>(count)
         while (moveToNext()) {
-            out += Entry(getLong(0), getString(1), getString(2), getString(3), getString(4), getString(5), getString(6), getLong(7))
+            out += Entry(
+                getLong(0), getString(1), getString(2), getString(3), getString(4), getString(5), getString(6), getLong(7),
+                getInt(8), getString(9), getString(10), getString(11),
+            )
         }
         out
     }
 
-    private const val COLS = "n.id, n.pkg, n.app, n.title, n.body, n.sub, n.convo, n.time"
+    private const val COLS = "n.id, n.pkg, n.app, n.title, n.body, n.sub, n.convo, n.time, n.tag, n.now, n.avatar, n.pic"
 
     /** "ali mes" becomes "ali* mes*": every word, as a prefix. Null when there is nothing to search. */
     private fun match(query: String): String? {
@@ -126,27 +154,61 @@ object Store {
             arrayOf(pkg, title, body, (time - windowMs).toString()),
         ).use { it.moveToFirst() }
 
-    fun add(c: Context, pkg: String, app: String, title: String, body: String, sub: String, convo: String, time: Long) {
+    /** A chat message already in the log: its id, what it said and its tag. */
+    class Known(val id: Long, val body: String, val now: String, val tag: Int)
+
+    fun byKey(c: Context, mkey: String): Known? =
+        db(c).rawQuery("SELECT id, body, now, tag FROM n WHERE mkey = ? ORDER BY id DESC LIMIT 1", arrayOf(mkey)).use {
+            if (it.moveToFirst()) Known(it.getLong(0), it.getString(1), it.getString(2), it.getInt(3)) else null
+        }
+
+    fun add(
+        c: Context, pkg: String, app: String, title: String, body: String, sub: String, convo: String, time: Long,
+        mkey: String = "", avatar: String = "", pic: String = "",
+    ) {
         val v = ContentValues().apply {
             put("pkg", pkg); put("app", app); put("title", title); put("body", body)
             put("sub", sub); put("convo", convo); put("time", time)
+            put("mkey", mkey); put("avatar", avatar); put("pic", pic)
         }
         db(c).insert("n", null, v)
         changed()
     }
 
-    fun delete(c: Context, id: Long) {
-        db(c).delete("n", "id = ?", arrayOf(id.toString()))
+    /** The sender took the message back ([DELETED]) or changed it ([EDITED]); the original stays in body. */
+    fun retag(c: Context, id: Long, tag: Int, now: String) {
+        val v = ContentValues().apply { put("tag", tag); put("now", now) }
+        db(c).update("n", v, "id = ?", arrayOf(id.toString()))
+        changed()
+    }
+
+    fun delete(c: Context, id: Long) = delete(c, listOf(id))
+
+    fun delete(c: Context, ids: Collection<Long>) {
+        if (ids.isEmpty()) return
+        val d = db(c)
+        d.beginTransaction()
+        try {
+            for (id in ids) d.delete("n", "id = ?", arrayOf(id.toString()))
+            d.setTransactionSuccessful()
+        } finally {
+            d.endTransaction()
+        }
+        sweep(c)
         changed()
     }
 
     fun deleteApp(c: Context, pkg: String) {
         db(c).delete("n", "pkg = ?", arrayOf(pkg))
+        sweep(c)
         changed()
     }
 
     fun deleteOlder(c: Context, cutoff: Long) {
-        if (db(c).delete("n", "time < ?", arrayOf(cutoff.toString())) > 0) changed()
+        if (db(c).delete("n", "time < ?", arrayOf(cutoff.toString())) > 0) {
+            sweep(c)
+            changed()
+        }
     }
 
     fun clear(c: Context) {
@@ -159,7 +221,17 @@ object Store {
         } finally {
             d.endTransaction()
         }
+        sweep(c)
         changed()
+    }
+
+    /** Deletes the photos and pictures no notification in the log uses any more. */
+    private fun sweep(c: Context) {
+        val used = HashSet<String>()
+        db(c).rawQuery("SELECT avatar FROM n WHERE avatar != '' UNION SELECT pic FROM n WHERE pic != ''", null).use {
+            while (it.moveToNext()) used += it.getString(0)
+        }
+        pics(c).listFiles()?.forEach { if (it.name !in used && System.currentTimeMillis() - it.lastModified() > 60_000) it.delete() }
     }
 
     /** Writes the whole log as JSON to a file you picked. Returns how many, or -1. */
@@ -167,11 +239,12 @@ object Store {
         val all = list(c, "", null, Int.MAX_VALUE)
         val arr = JSONArray()
         for (e in all) {
-            arr.put(
-                JSONObject()
-                    .put("app", e.app).put("package", e.pkg).put("title", e.title).put("text", e.body)
-                    .put("subText", e.sub).put("conversation", e.convo).put("time", e.time),
-            )
+            val o = JSONObject()
+                .put("app", e.app).put("package", e.pkg).put("title", e.title).put("text", e.body)
+                .put("subText", e.sub).put("conversation", e.convo).put("time", e.time)
+            if (e.tag == DELETED) o.put("deleted", true)
+            if (e.tag == EDITED) o.put("editedTo", e.now)
+            arr.put(o)
         }
         val root = JSONObject().put("app", "zapt").put("version", 1).put("notifications", arr)
         if (c.contentResolver.openOutputStream(uri, "wt")?.use { it.write(root.toString(2).toByteArray()) } != null) all.size else -1
