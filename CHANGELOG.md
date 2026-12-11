@@ -3,6 +3,9 @@
 
 
 
+
+## 1.2.4
+- Check Now: the limit is 3 GitHub checks in 3 minutes (was 30).
 ## 1.2.3
 - Check Now asks GitHub at most 3 times in 30 minutes while you are up to date; more taps show the last answer. If GitHub doesn't answer, a check from the last hour is shown instead of "Couldn't check".
 ## 1.2.2
