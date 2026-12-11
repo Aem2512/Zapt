@@ -693,18 +693,18 @@ private fun LogPage(
         immersive = true,
         actions = {
             if (selecting) {
-                ToolbarIcon(COUIIcons.SelectAll, "Select All") {
+                ToolbarIcon(COUIIcons.SelectAll, "Select All", onClick = {
                     val all = entries.orEmpty().map { it.id }.toSet()
                     selected = if (selected.containsAll(all)) emptySet() else all
-                }
-                ToolbarIcon(COUIIcons.Copy, "Copy") {
+                })
+                ToolbarIcon(COUIIcons.Copy, "Copy", onClick = {
                     val text = entries.orEmpty().filter { it.id in selected }.joinToString("\n\n") { e ->
                         listOf(e.app + " · " + timeOf(ctx, e.time), e.title, e.body).filter { it.isNotBlank() }.joinToString("\n")
                     }
                     copy(ctx, text)
                     selected = emptySet()
-                }
-                ToolbarIcon(COUIIcons.Delete, "Delete") { askDelete = true }
+                })
+                ToolbarIcon(COUIIcons.Delete, "Delete", onClick = { askDelete = true })
             } else {
                 ToolbarIcon(COUIIcons.SettingsIcon, "Settings", settings)
             }
