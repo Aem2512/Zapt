@@ -63,8 +63,8 @@ object TestNotifs {
         val nm = c.getSystemService(NotificationManager::class.java) ?: return
         nm.createNotificationChannel(NotificationChannel(CHANNEL, "Test notifications", NotificationManager.IMPORTANCE_DEFAULT))
         val me = Person.Builder().setName("You").build()
-        val ayse = Person.Builder().setName("Ayşe").setIcon(IconCompat.createWithBitmap(avatar("A", 0xFFFF7A9C.toInt(), 0xFF8B5CF6.toInt()))).build()
-        val mert = Person.Builder().setName("Mert").setIcon(IconCompat.createWithBitmap(avatar("M", 0xFF3EF0D2.toInt(), 0xFF1F6BFF.toInt()))).build()
+        val zehra = Person.Builder().setName("Zehra").setIcon(IconCompat.createWithBitmap(avatar("Z", 0xFFFF7A9C.toInt(), 0xFF8B5CF6.toInt()))).build()
+        val ahmet = Person.Builder().setName("Ahmet").setIcon(IconCompat.createWithBitmap(avatar("A", 0xFF3EF0D2.toInt(), 0xFF1F6BFF.toInt()))).build()
         val base = System.currentTimeMillis()
 
         fun b() = NotificationCompat.Builder(c, CHANNEL).setSmallIcon(R.drawable.ic_zapt_tile).setAutoCancel(true)
@@ -78,7 +78,7 @@ object TestNotifs {
             )
 
         val steps = listOf<() -> Unit>(
-            { chat(9001, ayse, "Akşam 8'de buluşuyor muyuz? 🍕", base) },
+            { chat(9001, zehra, "Akşam 8'de buluşuyor muyuz? 🍕", base) },
             {
                 nm.notify(
                     9002,
@@ -97,8 +97,8 @@ object TestNotifs {
                 val pic = picture()
                 nm.notify(
                     9005,
-                    b().setContentTitle("Mert sent a photo").setContentText("Look at this sunset")
-                        .setLargeIcon(avatar("M", 0xFF3EF0D2.toInt(), 0xFF1F6BFF.toInt()))
+                    b().setContentTitle("Ahmet sent a photo").setContentText("Look at this sunset")
+                        .setLargeIcon(avatar("A", 0xFF3EF0D2.toInt(), 0xFF1F6BFF.toInt()))
                         .setStyle(NotificationCompat.BigPictureStyle().bigPicture(pic)).build(),
                 )
             },
@@ -106,9 +106,9 @@ object TestNotifs {
                 val text = "1234567890 takip numaralı kargonuz yola çıktı. Siparişiniz SA5392400. Canlı takip: https://example.com/t/1234567890"
                 nm.notify(9006, b().setContentTitle("Kargo").setContentText(text).setStyle(NotificationCompat.BigTextStyle().bigText(text)).build())
             },
-            { chat(9007, mert, "Şifreyi yanlışlıkla buraya yazdım: 7391", base + 1, "Ev") },
+            { chat(9007, ahmet, "Şifreyi yanlışlıkla buraya yazdım: 7391", base + 1, "Ev") },
             // The same message (same sender and time) now says it was deleted: Zapt keeps the original.
-            { chat(9007, mert, "This message was deleted", base + 1, "Ev") },
+            { chat(9007, ahmet, "This message was deleted", base + 1, "Ev") },
         )
         val h = Handler(Looper.getMainLooper())
         steps.forEachIndexed { i, step ->
