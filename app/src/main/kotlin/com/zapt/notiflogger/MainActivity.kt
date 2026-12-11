@@ -710,7 +710,7 @@ private fun LogPage(
             }
         },
     ) {
-        PageList {
+        StretchList {
             if (!access) {
                 item(key = "access") {
                     Warning("Zapt isn't logging", "Notification access is off. Tap to turn it on.") { openAccess(ctx) }
@@ -1647,12 +1647,9 @@ private fun Hero(pull: Float) {
             )
         }
         val z = 1f + pull / 650f   // the icon grows as you pull
-        val fg = remember { iconRes(Prefs.icon(ctx)) }
-        val side = 128.dp * z * (1f + 0.02f * breath)
-        Box(Modifier.size(side).clip(SquircleShape(side * 0.28f))) {
-            // The icon picture is the full adaptive layer (108 dp); the launcher shows its middle 72.
-            Image(painter = painterResource(fg), contentDescription = null, modifier = Modifier.requiredSize(side * 1.5f))
-        }
+        // Just the artwork, without the icon's dark tile.
+        val art = remember { heroRes(Prefs.icon(ctx)) }
+        Image(painter = painterResource(art), contentDescription = null, modifier = Modifier.requiredSize(200.dp * z * (1f + 0.02f * breath)))
     }
 }
 
@@ -1828,6 +1825,13 @@ private fun iconRes(k: String) = when (k) {
     "z7" -> R.mipmap.ic_z7_fg
     "z8" -> R.mipmap.ic_z8_fg
     else -> R.mipmap.ic_z1_fg
+}
+
+private fun heroRes(k: String) = when (k) {
+    "z3" -> R.drawable.hero_z3
+    "z7" -> R.drawable.hero_z7
+    "z8" -> R.drawable.hero_z8
+    else -> R.drawable.hero_z1
 }
 
 private fun setIcon(ctx: Context, k: String) {
