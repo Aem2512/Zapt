@@ -31,7 +31,7 @@ object Prefs {
     fun sp(c: Context): SharedPreferences = c.getSharedPreferences("settings", Context.MODE_PRIVATE)
 
     /** Keys that are not settings: never backed up, imported or reset. */
-    val NOT_SETTINGS = setOf("updLatest", "updNotes", "updUrl", "updChecked", "updNotified", "updAuto", ICON, GUIDE_DONE)
+    val NOT_SETTINGS = setOf("updLatest", "updNotes", "updUrl", "updChecked", "updNotified", "updAuto", "updTaps", ICON, GUIDE_DONE)
 
     /** Every setting back to its default (update info stays). */
     fun resetAll(c: Context) {
