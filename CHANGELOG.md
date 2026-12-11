@@ -1,5 +1,8 @@
 # Changelog
 
+
+## 1.2.1
+- Cleaner icons: no thin light edge around the frosted card.
 ## 1.2.0
 - Deleted and edited messages: when someone deletes or edits a chat message (WhatsApp, Telegram and other chat apps), Zapt keeps what it first said and tags it Deleted or Edited. Works in any language, even when the phone stays locked.
 - Sender photos with the app's icon on the corner, and notification pictures. Tap one to see it full screen, zoom in, and save it to the gallery or to Files.
