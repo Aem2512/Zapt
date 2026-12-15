@@ -40,6 +40,7 @@ final class Updater {
     private Updater() {}
 
     private static final String API = "https://api.github.com/repos/Aem2512/Zapt/releases/latest";
+    private static final String ALL = "https://api.github.com/repos/Aem2512/Zapt/releases?per_page=10";   // Beta Versions: pre-releases too
     private static final String WEB = "https://github.com/Aem2512/Zapt";
     private static final int JOB_ID = 4242;
 
@@ -57,19 +58,58 @@ final class Updater {
         catch (Exception e) { return "0"; }
     }
 
-    /** Is version a newer than b ("1.0.10" > "1.0.9")? */
+    /** Is version a newer than b? "1.0.10" > "1.0.9", "1.5.0" > "1.5.0-beta.9", "1.5.0-beta.10" > "1.5.0-beta.9". */
     static boolean newer(String a, String b) {
         if (a == null || b == null) return false;
-        String[] x = a.split("[^0-9]+"), y = b.split("[^0-9]+");
-        for (int i = 0; i < Math.max(x.length, y.length); i++) {
-            int p = i < x.length && !x[i].isEmpty() ? Integer.parseInt(x[i]) : 0;
-            int q = i < y.length && !y[i].isEmpty() ? Integer.parseInt(y[i]) : 0;
-            if (p != q) return p > q;
-        }
-        return false;
+        return compare(a, b) > 0;
     }
 
-    static boolean available(Context c) { return url(c) != null && newer(latest(c), current(c)); }
+    static int compare(String a, String b) {
+        String[] x = a.split("-", 2), y = b.split("-", 2);
+        int r = numbers(x[0], y[0]);
+        if (r != 0) return r;
+        boolean px = x.length > 1, py = y.length > 1;   // a pre-release suffix such as -beta.2
+        if (px != py) return px ? -1 : 1;                // the final release is newer than its betas
+        if (!px) return 0;
+        String lx = x[1].replaceAll("[^A-Za-z]", "").toLowerCase(java.util.Locale.ROOT);
+        String ly = y[1].replaceAll("[^A-Za-z]", "").toLowerCase(java.util.Locale.ROOT);
+        if (!lx.equals(ly)) return lx.compareTo(ly);     // alpha < beta < rc
+        return numbers(x[1], y[1]);
+    }
+
+    private static int numbers(String a, String b) {
+        String[] x = a.split("[^0-9]+"), y = b.split("[^0-9]+");
+        for (int i = 0; i < Math.max(x.length, y.length); i++) {
+            long p = i < x.length && !x[i].isEmpty() ? Long.parseLong(x[i]) : 0;
+            long q = i < y.length && !y[i].isEmpty() ? Long.parseLong(y[i]) : 0;
+            if (p != q) return p > q ? 1 : -1;
+        }
+        return 0;
+    }
+
+    /** The Beta Versions switch: a setting like the others (backed up, reset). Off by default. */
+    static final String BETA = "updBeta";
+    static boolean beta(Context c) { return Prefs.sp(c).getBoolean(BETA, false); }
+    /** The switch changed: the next Check Now asks GitHub again instead of showing the saved answer. */
+    static void betaChanged(Context c) { Prefs.sp(c).edit().remove("updTaps").apply(); }
+
+    /** A pre-release, such as 1.5.0-beta.2. */
+    static boolean isBeta(String v) { return v != null && v.indexOf('-') > 0; }
+
+    /** For showing: "1.5.0-beta.2" is "1.5.0 Beta 2". */
+    static String label(String v) {
+        if (!isBeta(v)) return v;
+        int i = v.indexOf('-');
+        String s = v.substring(i + 1).replace('.', ' ').replace('-', ' ').trim();
+        if (s.isEmpty()) return v.substring(0, i);
+        return v.substring(0, i) + " " + Character.toUpperCase(s.charAt(0)) + s.substring(1);
+    }
+
+    /** A newer version to install. A beta found earlier counts only while Beta Versions is on. */
+    static boolean available(Context c) {
+        String v = latest(c);
+        return url(c) != null && newer(v, current(c)) && (!isBeta(v) || beta(c));
+    }
 
     // ---------------------------------------------------------------- check
 
@@ -112,15 +152,7 @@ final class Updater {
             String loc = con.getHeaderField("Location");
             int i = loc == null ? -1 : loc.lastIndexOf("/tag/");
             if (i < 0) return null;
-            String tag = Uri.decode(loc.substring(i + 5)).replaceFirst("^[vV]", "");
-            if (tag.isEmpty() || !tag.matches("[0-9][0-9A-Za-z.-]*")) return null;
-            SharedPreferences.Editor e = Prefs.sp(c).edit()
-                    .putString("updLatest", tag)
-                    .putLong("updChecked", System.currentTimeMillis())
-                    .putString("updUrl", WEB + "/releases/download/v" + tag + "/Zapt-" + tag + ".apk");
-            if (!tag.equals(latest(c))) e.putString("updNotes", "");
-            e.apply();
-            return tag;
+            return saveTag(c, Uri.decode(loc.substring(i + 5)));
         } catch (Throwable t) {
             return null;
         } finally {
@@ -128,25 +160,86 @@ final class Updater {
         }
     }
 
-    /** Asks GitHub for the latest release. Returns its version, or null when it could not check. */
-    static String check(Context c) {
+    /**
+     * Beta Versions, when the API says no: the public releases feed lists the latest releases,
+     * pre-releases included, with no hourly limit. Falls back to the releases page.
+     */
+    private static String checkFeed(Context c) {
         HttpsURLConnection con = null;
         try {
-            con = (HttpsURLConnection) new URL(API).openConnection();
+            con = (HttpsURLConnection) new URL(WEB + "/releases.atom").openConnection();
+            con.setConnectTimeout(15000);
+            con.setReadTimeout(15000);
+            con.setRequestProperty("User-Agent", "Zapt-Updater");
+            if (con.getResponseCode() != 200) return checkPage(c);
+            String body;
+            try (InputStream in = con.getInputStream()) { body = readAll(in, 2 * 1024 * 1024); }
+            java.util.regex.Matcher m = java.util.regex.Pattern.compile("/releases/tag/[vV]?([0-9][0-9A-Za-z.-]*)").matcher(body);
+            String best = null;
+            while (m.find()) if (best == null || newer(m.group(1), best)) best = m.group(1);
+            return best == null ? checkPage(c) : saveTag(c, best);
+        } catch (Throwable t) {
+            return checkPage(c);
+        } finally {
+            if (con != null) con.disconnect();
+        }
+    }
+
+    /** A version found without the API: the APK name follows the release workflow. */
+    private static String saveTag(Context c, String tag) {
+        tag = tag.replaceFirst("^[vV]", "");
+        if (tag.isEmpty() || !tag.matches("[0-9][0-9A-Za-z.-]*")) return null;
+        SharedPreferences.Editor e = Prefs.sp(c).edit()
+                .putString("updLatest", tag)
+                .putLong("updChecked", System.currentTimeMillis())
+                .putString("updUrl", WEB + "/releases/download/v" + tag + "/Zapt-" + tag + ".apk");
+        if (!tag.equals(latest(c))) e.putString("updNotes", "");
+        e.apply();
+        return tag;
+    }
+
+    private static String tag(JSONObject r) { return r.optString("tag_name").replaceFirst("^[vV]", ""); }
+
+    private static String apk(JSONObject r) throws org.json.JSONException {
+        JSONArray as = r.optJSONArray("assets");
+        if (as != null) for (int i = 0; i < as.length(); i++) {
+            JSONObject a = as.getJSONObject(i);
+            if (a.optString("name").endsWith(".apk")) return a.getString("browser_download_url");
+        }
+        return null;
+    }
+
+    /**
+     * Asks GitHub for the latest release (with Beta Versions on: the newest of the last releases,
+     * pre-releases included). Returns its version, or null when it could not check.
+     */
+    static String check(Context c) {
+        boolean beta = beta(c);
+        HttpsURLConnection con = null;
+        try {
+            con = (HttpsURLConnection) new URL(beta ? ALL : API).openConnection();
             con.setConnectTimeout(15000);
             con.setReadTimeout(15000);
             con.setRequestProperty("Accept", "application/vnd.github+json");
             con.setRequestProperty("User-Agent", "Zapt-Updater");
-            if (con.getResponseCode() != 200) return checkPage(c);   // the API refused (hourly limit): ask the page
-            JSONObject j;
-            try (InputStream in = con.getInputStream()) { j = new JSONObject(readAll(in, 1024 * 1024)); }
-            String tag = j.getString("tag_name").replaceFirst("^[vV]", "");
-            String apk = null;
-            JSONArray as = j.optJSONArray("assets");
-            if (as != null) for (int i = 0; i < as.length(); i++) {
-                JSONObject a = as.getJSONObject(i);
-                if (a.optString("name").endsWith(".apk")) { apk = a.getString("browser_download_url"); break; }
+            if (con.getResponseCode() != 200) return beta ? checkFeed(c) : checkPage(c);   // the API refused (hourly limit): ask the page
+            String body;
+            try (InputStream in = con.getInputStream()) { body = readAll(in, 2 * 1024 * 1024); }
+            JSONObject j = null;
+            if (beta) {
+                JSONArray rs = new JSONArray(body);
+                for (int i = 0; i < rs.length(); i++) {
+                    JSONObject r = rs.getJSONObject(i);
+                    if (r.optBoolean("draft") || apk(r) == null || tag(r).isEmpty()) continue;
+                    if (j == null || newer(tag(r), tag(j))) j = r;
+                }
+                if (j == null) return checkFeed(c);
+            } else {
+                j = new JSONObject(body);
             }
+            String tag = tag(j);
+            if (tag.isEmpty()) return null;
+            String apk = apk(j);
             SharedPreferences.Editor e = Prefs.sp(c).edit()
                     .putString("updLatest", tag).putString("updNotes", j.optString("body", ""))
                     .putLong("updChecked", System.currentTimeMillis());
@@ -281,7 +374,7 @@ final class Updater {
                     PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
             android.app.Notification n = new android.app.Notification.Builder(c, "updates")
                     .setSmallIcon(R.drawable.ic_zapt_tile)
-                    .setContentTitle("Zapt " + v + " is available")
+                    .setContentTitle("Zapt " + label(v) + " is available")
                     .setContentText("Tap to see what's new and install it.")
                     .setContentIntent(open)
                     .setAutoCancel(true)

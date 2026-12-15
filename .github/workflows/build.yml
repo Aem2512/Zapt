@@ -106,5 +106,7 @@ jobs:
             gh release upload "v$V" "Zapt-$V.apk" --clobber
             gh release edit "v$V" --notes-file notes.md
           else
-            gh release create "v$V" "Zapt-$V.apk" --title "Zapt $V" --notes-file notes.md
+            # a version with a suffix (1.5.0-beta.1) is a pre-release: never "latest", offered only with Beta Versions on
+            PRE=""; case "$V" in *-*) PRE="--prerelease";; esac
+            gh release create "v$V" "Zapt-$V.apk" --title "Zapt $V" --notes-file notes.md $PRE
           fi

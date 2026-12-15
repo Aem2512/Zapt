@@ -167,6 +167,7 @@ import io.github.suqi8.coui.kmp.icon.extended.Reset
 import io.github.suqi8.coui.kmp.icon.extended.Settings as SettingsIcon
 import io.github.suqi8.coui.kmp.icon.extended.Timer
 import io.github.suqi8.coui.kmp.icon.extended.Update
+import io.github.suqi8.coui.kmp.icon.extended.Promotions
 import io.github.suqi8.coui.kmp.icon.extended.UploadCloud
 import io.github.suqi8.coui.kmp.icon.extended.VolumeOff
 import io.github.suqi8.coui.kmp.preference.ArrowPreference as CouiArrowPreference
@@ -2139,11 +2140,11 @@ private fun UpdatesPage(back: () -> Unit, tick: Int) {
         PageList {
             item {
                 GroupCard {
-                    ArrowPreference(title = "Installed", statusText = current, startAction = tile(COUIIcons.Ok, 0xFF34C759), cardListPosition = cardListPositionOf(0, 2))
+                    ArrowPreference(title = "Installed", statusText = Updater.label(current), startAction = tile(COUIIcons.Ok, 0xFF34C759), cardListPosition = cardListPositionOf(0, 2))
                     ArrowPreference(
                         title = "Latest",
                         startAction = tile(COUIIcons.Update, 0xFF0A84FF),
-                        statusText = latest ?: "Not checked yet",
+                        statusText = Updater.label(latest) ?: "Not checked yet",
                         summary = if (checked > 0) "Checked " + android.text.format.DateUtils.getRelativeTimeSpanString(checked) else null,
                         cardListPosition = cardListPositionOf(1, 2),
                     )
@@ -2159,7 +2160,7 @@ private fun UpdatesPage(back: () -> Unit, tick: Int) {
                         onClick = { check() },
                     )
                     ArrowPreference(
-                        title = if (available) "Download and Install $latest" else "Download and Install",
+                        title = if (available) "Download and Install ${Updater.label(latest)}" else "Download and Install",
                         startAction = tile(COUIIcons.Download, 0xFF30B0C7),
                         summary = if (available) "Downloads inside Zapt, checks it is signed with Zapt's key, then Android asks you to confirm." else "No update to install.",
                         statusText = progress,
@@ -2169,13 +2170,25 @@ private fun UpdatesPage(back: () -> Unit, tick: Int) {
                     )
                 }
             }
+            item {
+                GroupCard {
+                    PrefSwitch(
+                        title = "Beta Versions",
+                        key = Updater.BETA,
+                        pos = cardListPositionOf(0, 1),
+                        summary = "Get test versions before everyone else. They may have bugs.",
+                        icon = tile(COUIIcons.Promotions, 0xFFFF9500),
+                        onChange = { Updater.betaChanged(ctx); status = null; check() },
+                    )
+                }
+            }
             if (available && notes.isNotBlank()) {
-                item { SectionHeader("What's new in $latest") }
+                item { SectionHeader("What's new in ${Updater.label(latest)}") }
                 item { Note(Changelog.tidyBody(notes)) }
             }
             val mine = changelog.firstOrNull { it.version == current }
             if (mine != null && mine.notes.isNotBlank()) {
-                item { SectionHeader(if (available) "Installed: $current" else "What's new in $current") }
+                item { SectionHeader(if (available) "Installed: ${Updater.label(current)}" else "What's new in ${Updater.label(current)}") }
                 item { Note(mine.notes) }
             }
             item { SectionHeader("Automatic Check") }

@@ -7,6 +7,8 @@
 
 
 
+## 1.2.8
+- New: Beta Versions on the Updates page. Turn it on to get test versions of Zapt before everyone else, from Check Now and the automatic check. They may have bugs. A test version shows as Beta.
 ## 1.2.7
 - App Lock asks every time you come back to Zapt, not only after 30 seconds away. Settings › Lock After: every close, or after 1, 2, 5 or 10 minutes.
 - Picking a file or granting a permission from inside Zapt doesn't lock it.
