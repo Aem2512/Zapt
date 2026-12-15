@@ -202,6 +202,7 @@ class MainActivity : ComponentActivity() {
     private val resumed = mutableIntStateOf(0)
     private val locked = mutableStateOf(false)
     private var stoppedAt = 0L
+    private var leftByUser = false
     private var prompting = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -215,14 +216,25 @@ class MainActivity : ComponentActivity() {
 
     override fun onStart() {
         super.onStart()
-        // Locks again after 30 s away (not while you pick an export file or grant access).
-        if (stoppedAt > 0 && System.currentTimeMillis() - stoppedAt > 30_000 && lockWanted(this)) locked.value = true
+        // Locks again when you come back after Settings › Lock After (every close by default).
+        if (stoppedAt > 0 && System.currentTimeMillis() - stoppedAt >= Prefs.lockAfter(this) * 1000L && lockWanted(this)) {
+            locked.value = true
+        }
+        stoppedAt = 0
         if (locked.value) unlock()
+    }
+
+    /** Home, Recents or another app: you left Zapt (not a file picker or settings page Zapt opened). */
+    override fun onUserLeaveHint() {
+        super.onUserLeaveHint()
+        leftByUser = true
     }
 
     override fun onStop() {
         super.onStop()
-        stoppedAt = System.currentTimeMillis()
+        val screenOff = !getSystemService(android.os.PowerManager::class.java).isInteractive
+        if (leftByUser || screenOff) stoppedAt = System.currentTimeMillis()
+        leftByUser = false
     }
 
     override fun onResume() {
@@ -272,7 +284,7 @@ private fun canLock(ctx: Context): Boolean = try {
 
 private fun lockWanted(ctx: Context) = Prefs.on(ctx, Prefs.LOCK) && canLock(ctx)
 
-private enum class Screen { Guide, Log, Detail, Settings, Retention, Muted, Words, Icons, Updates, Advanced, Versions }
+private enum class Screen { Guide, Log, Detail, Settings, Retention, Muted, LockAfter, Words, Icons, Updates, Advanced, Versions }
 
 /** Opens a saved picture full screen (sender photos, notification pictures). */
 private val LocalViewer = compositionLocalOf<(String) -> Unit> { {} }
@@ -348,6 +360,7 @@ private fun ZaptApp(tick: Int, start: String?, locked: Boolean, unlock: () -> Un
                         Screen.Detail -> DetailPage(detail, back) { pkg = it; query = ""; screen = Screen.Log }
                         Screen.Settings -> SettingsPage(tick, back) { screen = it }
                         Screen.Retention -> RetentionPage(back)
+                        Screen.LockAfter -> LockAfterPage(back)
                         Screen.Muted -> MutedPage(back)
                         Screen.Guide -> GuidePage(tick, finishGuide)
                         Screen.Words -> WordsPage(back)
@@ -1459,19 +1472,29 @@ private fun SettingsPage(tick: Int, back: () -> Unit, go: (Screen) -> Unit) {
             item {
                 GroupCard {
                     val tileRow = Build.VERSION.SDK_INT >= 33
-                    val n = if (tileRow) 2 else 1
+                    val n = if (tileRow) 3 else 2
+                    var lockOn by remember { mutableStateOf(Prefs.on(ctx, Prefs.LOCK)) }
                     PrefSwitch(
                         "App Lock", Prefs.LOCK, cardListPositionOf(0, n),
                         summary = if (lockable) "Ask for your fingerprint, face or screen lock when Zapt opens." else "Set a screen lock on the phone first.",
                         icon = tile(COUIIcons.Lock, 0xFF5E5CE6),
                         enabled = lockable,
+                    ) { lockOn = it }
+                    ArrowPreference(
+                        title = "Lock After",
+                        summary = "How long you can be away before Zapt asks again",
+                        startAction = tile(COUIIcons.Timer, 0xFF5E5CE6),
+                        statusText = remember { Prefs.lockAfterName(Prefs.lockAfter(ctx)) },
+                        enabled = lockable && lockOn,
+                        cardListPosition = cardListPositionOf(1, n),
+                        onClick = { go(Screen.LockAfter) },
                     )
                     if (tileRow) {
                         ArrowPreference(
                             title = "Add Quick Settings Tile",
                             summary = "Opens the log from the Control Center",
                             startAction = tile(COUIIcons.Add, 0xFF34C759),
-                            cardListPosition = cardListPositionOf(1, n),
+                            cardListPosition = cardListPositionOf(2, n),
                             onClick = { addTile(ctx) },
                         )
                     }
@@ -1920,6 +1943,30 @@ private fun RetentionPage(back: () -> Unit) {
                 }
             }
             item { Note("Older notifications are deleted on their own, on the phone.") }
+        }
+    }
+}
+
+@Composable
+private fun LockAfterPage(back: () -> Unit) {
+    val ctx = LocalContext.current
+    var cur by remember { mutableIntStateOf(Prefs.lockAfter(ctx)) }
+    Page(title = "Lock After", onBack = back, immersive = true) {
+        PageList {
+            item {
+                GroupCard {
+                    Prefs.LOCK_AFTERS.forEachIndexed { i, s ->
+                        RadioButtonPreference(
+                            title = Prefs.lockAfterName(s),
+                            summary = if (s == 0) "Every time you leave Zapt or the screen turns off" else null,
+                            selected = s == cur,
+                            onClick = { cur = s; Prefs.lockAfter(ctx, s) },
+                            cardListPosition = cardListPositionOf(i, Prefs.LOCK_AFTERS.size),
+                        )
+                    }
+                }
+            }
+            item { Note("Picking a file or granting a permission from inside Zapt doesn't count as leaving. Closing Zapt from Recents always locks it.") }
         }
     }
 }

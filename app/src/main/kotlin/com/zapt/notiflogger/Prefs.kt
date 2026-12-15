@@ -15,6 +15,7 @@ object Prefs {
     const val CODES = "highlightCodes"
     const val WORDS = "highlightWords"
     const val ICON = "appIcon"
+    const val LOCK_AFTER = "lockAfter"
 
     private val DEFAULTS = mapOf(
         ENABLED to true,
@@ -63,6 +64,16 @@ object Prefs {
 
     fun icon(c: Context): String = sp(c).getString(ICON, "z1") ?: "z1"
     fun icon(c: Context, v: String) = sp(c).edit().putString(ICON, v).apply()
+
+    /** Seconds away before App Lock asks again; 0 is every time you leave Zapt. */
+    val LOCK_AFTERS = listOf(0, 60, 120, 300, 600)
+    fun lockAfter(c: Context) = sp(c).getInt(LOCK_AFTER, 0)
+    fun lockAfter(c: Context, v: Int) = sp(c).edit().putInt(LOCK_AFTER, v).apply()
+    fun lockAfterName(s: Int) = when (s) {
+        0 -> "Every Close"
+        60 -> "After 1 Minute"
+        else -> "After ${s / 60} Minutes"
+    }
 
     fun retentionName(days: Int) = when (days) {
         0 -> "Forever"

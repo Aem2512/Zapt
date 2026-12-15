@@ -6,6 +6,10 @@
 
 
 
+
+## 1.2.7
+- App Lock asks every time you come back to Zapt, not only after 30 seconds away. Settings › Lock After: every close, or after 1, 2, 5 or 10 minutes.
+- Picking a file or granting a permission from inside Zapt doesn't lock it.
 ## 1.2.6
 - The time of each notification now sits in the same place on every row, whatever the app name or picture.
 ## 1.2.5
