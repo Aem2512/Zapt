@@ -5,6 +5,9 @@
 
 
 
+
+## 1.2.6
+- The time of each notification now sits in the same place on every row, whatever the app name or picture.
 ## 1.2.5
 - Fixed: the update check could say "Up to date" when a newer version was out. When GitHub's API refuses (its hourly limit), the check now asks the releases page instead, which has no such limit.
 ## 1.2.4

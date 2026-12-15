@@ -864,23 +864,29 @@ private fun LogRow(
                 Avatar(e, 40.dp)
                 Spacer(Modifier.width(12.dp))
                 Column(Modifier.weight(1f)) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(
-                            text = e.app, fontSize = 13.sp, color = dim, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f, fill = false),
-                        )
-                        TagPill(e.tag)
-                        Spacer(Modifier.weight(1f))
-                        Text(text = timeOf(ctx, e.time), fontSize = 12.sp, color = dim, modifier = Modifier.padding(start = 8.dp))
+                    // The time always sits at the row's right edge, whatever the app name or picture.
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
+                            Text(
+                                text = e.app, fontSize = 13.sp, color = dim, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f, fill = false),
+                            )
+                            TagPill(e.tag)
+                        }
+                        Text(text = timeOf(ctx, e.time), fontSize = 12.sp, color = dim, maxLines = 1, modifier = Modifier.padding(start = 8.dp))
                     }
-                    if (e.title.isNotBlank()) {
-                        Text(text = e.title, fontSize = 16.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    }
-                    if (e.body.isNotBlank()) {
-                        Text(text = body, fontSize = 14.sp, color = dim, maxLines = 3, overflow = TextOverflow.Ellipsis)
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top) {
+                        Column(Modifier.weight(1f)) {
+                            if (e.title.isNotBlank()) {
+                                Text(text = e.title, fontSize = 16.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            }
+                            if (e.body.isNotBlank()) {
+                                Text(text = body, fontSize = 14.sp, color = dim, maxLines = 3, overflow = TextOverflow.Ellipsis)
+                            }
+                        }
+                        if (e.pic.isNotEmpty()) Thumb(e.pic, 48.dp, Modifier.padding(start = 10.dp, top = 4.dp))
                     }
                 }
-                if (e.pic.isNotEmpty()) Thumb(e.pic, 48.dp, Modifier.padding(start = 10.dp, top = 2.dp))
             }
         }
     }
