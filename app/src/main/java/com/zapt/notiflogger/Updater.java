@@ -36,7 +36,7 @@ import javax.net.ssl.HttpsURLConnection;
  * for. No notifications: results show on the Updates page. A downloaded APK is installed only when
  * it is the same app, newer, and signed with the same key as the installed one.
  */
-final class Updater {
+public final class Updater {
     private Updater() {}
 
     private static final String API = "https://api.github.com/repos/Aem2512/Zapt/releases/latest";
@@ -401,8 +401,8 @@ final class Updater {
         schedule(c, true);
     }
 
-    /** (Re)schedules the quiet background check. Called when Settings opens and when Zapt's service starts. */
-    static void schedule(Context c, boolean force) {
+    /** (Re)schedules the quiet background check. Called when Settings opens, when Zapt's service starts and after an update. */
+    public static void schedule(Context c, boolean force) {
         try {
             JobScheduler js = c.getSystemService(JobScheduler.class);
             if (js == null) return;
@@ -418,6 +418,7 @@ final class Updater {
                     .setPeriodic(period)
                     .build());
         } catch (Throwable t) {
+            android.util.Log.w("Zapt", "update check not scheduled", t);
         }
     }
 }

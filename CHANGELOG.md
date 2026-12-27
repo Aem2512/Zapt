@@ -7,6 +7,9 @@
 
 
 
+## 1.2.9
+- Fixed: the automatic update check never ran on Android 14 and newer. It now starts by itself after this update. Check Now always worked.
+- For this, Zapt can now see whether the phone is online (Android's "view network connections", no question asked).
 ## 1.2.8
 - New: Beta Versions on the Updates page. Turn it on to get test versions of Zapt before everyone else, from Check Now and the automatic check. They may have bugs. A test version shows as Beta.
 ## 1.2.7

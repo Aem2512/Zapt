@@ -24,6 +24,10 @@ class ZaptNotificationListenerService : NotificationListenerService() {
     private val worker = Executors.newSingleThreadExecutor()
     private var lastPrune = 0L
 
+    override fun onListenerConnected() {
+        com.zapt.notiflogger.Updater.schedule(this, false)
+    }
+
     override fun onNotificationPosted(sbn: StatusBarNotification?) {
         if (sbn == null) return
         val pkg = sbn.packageName ?: return
